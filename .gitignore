@@ -1,0 +1,21 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Runtime & build
+node_modules
+dist
+dist-ssr
+data
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
+.env.local
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
