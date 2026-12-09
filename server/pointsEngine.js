@@ -16,6 +16,7 @@ export const POINT_RULES = {
   WHISPER_REPLY: { xp: 40, coins: 40 },
   CABINET_APPROVED_1: { xp: 100, coins: 100 },
   CABINET_APPROVED_2: { xp: 80, coins: 80 },
+  CABINET_APPROVED_EXTRA: { xp: 50, coins: 50, maxCount: 5 },
   CABINET_CREATIVE: { xp: 60, coins: 60 },
   MAIN_GIFT_DROPOFF: { xp: 100, coins: 100 },
   FORTUNE_DRAW: { xp: 50, coins: 50 },
@@ -211,7 +212,7 @@ export function syncCabinetApprovalRewards(db, guestId) {
       eventKey: 'cabinet',
       xp: POINT_RULES.CABINET_APPROVED_1.xp,
       coins: POINT_RULES.CABINET_APPROVED_1.coins,
-      reason: 'BTC duyệt hoạt động Tủ quà Noel lần 1',
+      reason: 'BTC duyệt hoạt động Tủ quà Noel lần 1 (+100 Điểm/Xu)',
       dedupeKey: `cabinet_approved_1:${guestId}`,
     });
   }
@@ -221,8 +222,22 @@ export function syncCabinetApprovalRewards(db, guestId) {
       eventKey: 'cabinet',
       xp: POINT_RULES.CABINET_APPROVED_2.xp,
       coins: POINT_RULES.CABINET_APPROVED_2.coins,
-      reason: 'BTC duyệt hoạt động Tủ quà Noel lần 2',
+      reason: 'BTC duyệt hoạt động Tủ quà Noel lần 2 (+80 Điểm/Xu)',
       dedupeKey: `cabinet_approved_2:${guestId}`,
+    });
+  }
+  const extraLimit = Math.min(
+    approvedRows.length,
+    POINT_RULES.CABINET_APPROVED_EXTRA.maxCount
+  );
+  for (let idx = 3; idx <= extraLimit; idx++) {
+    awardMissionPoints(db, {
+      guestId,
+      eventKey: 'cabinet',
+      xp: POINT_RULES.CABINET_APPROVED_EXTRA.xp,
+      coins: POINT_RULES.CABINET_APPROVED_EXTRA.coins,
+      reason: `BTC duyệt hoạt động Tủ quà Noel lần ${idx} (+50 Điểm/Xu)`,
+      dedupeKey: `cabinet_approved_${idx}:${guestId}`,
     });
   }
   if (approvedRows.some((r) => Boolean(r.special_creative))) {
@@ -231,7 +246,7 @@ export function syncCabinetApprovalRewards(db, guestId) {
       eventKey: 'cabinet',
       xp: POINT_RULES.CABINET_CREATIVE.xp,
       coins: POINT_RULES.CABINET_CREATIVE.coins,
-      reason: 'Thưởng hoạt động Tủ quà Noel sáng tạo đặc biệt',
+      reason: 'Thưởng hoạt động Tủ quà Noel sáng tạo đặc biệt (+60 Điểm/Xu)',
       dedupeKey: `cabinet_creative:${guestId}`,
     });
   }

@@ -123,6 +123,7 @@ export const api = {
   openOrRerollBlindBox(payload: {
     slotIndex?: number;
     isReroll?: boolean;
+    activeFilterTags?: string[];
   }): Promise<MePayload> {
     return apiFetch('/api/events/blind-box/open', {
       method: 'POST',

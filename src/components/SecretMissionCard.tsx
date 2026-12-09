@@ -132,6 +132,14 @@ export function SecretMissionCard({
   const { recipient, method, giftCode, checklist, giftDroppedOff } = assignment;
 
   const doneCount = CHECKLIST_ITEMS.filter((item) => checklist[item.key]).length;
+  const approvedCabList = myCabinetDeclarations.filter(
+    (c) => c.adminStatus === 'approved'
+  );
+  const myCabinetPointsEarned =
+    (approvedCabList.length >= 1 ? 100 : 0) +
+    (approvedCabList.length >= 2 ? 80 : 0) +
+    Math.max(0, Math.min(approvedCabList.length, 5) - 2) * 50 +
+    (approvedCabList.some((c) => c.specialCreative) ? 60 : 0);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -666,21 +674,43 @@ export function SecretMissionCard({
             }}
           >
             <Camera size={18} />
-            <span>Kê Khai Quà Tủ Noel – Góp Quỹ Hoạt Động TT</span>
-          </div>
-          <span
-            className={mySponsorAmount > 0 ? 'badge badge-success' : 'badge badge-neutral'}
-            id="my-sponsor-badge"
-          >
-            <ShieldCheck size={13} />
             <span>
-              Đã góp quỹ TT: {mySponsorAmount.toLocaleString('vi-VN')}đ
+              Kê Khai Quà Tủ Noel – Tích Điểm Đua Top &amp; Góp Quỹ TT
             </span>
-          </span>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            <span
+              className={
+                myCabinetPointsEarned > 0
+                  ? 'badge badge-burgundy'
+                  : 'badge badge-warn'
+              }
+            >
+              <Sparkles size={13} />
+              <span>
+                Điểm Tủ quà đã nhận: +{myCabinetPointsEarned} Điểm &amp; +{myCabinetPointsEarned} Xu
+              </span>
+            </span>
+            <span
+              className={
+                mySponsorAmount > 0 ? 'badge badge-success' : 'badge badge-neutral'
+              }
+              id="my-sponsor-badge"
+            >
+              <ShieldCheck size={13} />
+              <span>
+                Đã góp quỹ TT: {mySponsorAmount.toLocaleString('vi-VN')}đ
+              </span>
+            </span>
+          </div>
         </div>
 
         <p className="field-hint" style={{ marginBottom: '12px' }}>
-          Mỗi khi bỏ quà nhỏ/hint/câu đố vào <strong>Tủ quà Noel</strong> (hoặc chụp bill/món quà), bạn tự chụp ảnh hoặc dán link Google Drive tại đây để BTC xác nhận mức Sponsor <strong>50.000đ – 100.000đ</strong> vào quỹ TT. <em>Mẹo giữ bí mật: không chụp kèm tên thật người nhận trong ảnh nhé!</em>
+          Mỗi khi bỏ quà nhỏ/hint/câu đố vào <strong>Tủ quà Noel</strong> và được BTC duyệt ảnh minh chứng, bạn được{' '}
+          <strong>cộng Điểm Xếp Hạng &amp; Xu Noel</strong>:{' '}
+          <strong>Lần 1 (+100 Điểm/Xu)</strong> · <strong>Lần 2 (+80 Điểm/Xu)</strong> ·{' '}
+          <strong>Lần 3–5 (+50 Điểm/Xu mỗi lần)</strong> ·{' '}
+          <strong>Sáng tạo đặc biệt (+60 Điểm/Xu)</strong>, đồng thời góp <strong>50.000đ – 100.000đ</strong> vào quỹ TT!
         </p>
 
         <form onSubmit={handleCreateCabinet} className="form-stack" style={{ gap: '10px' }}>

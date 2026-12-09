@@ -309,6 +309,9 @@ export function registerGamificationRoutes({
       openOrRerollBlindBox(db, cryptoCtx, req.guest.id, {
         slotIndex: req.body?.slotIndex,
         isReroll: Boolean(req.body?.isReroll),
+        activeFilterTags: Array.isArray(req.body?.activeFilterTags)
+          ? req.body.activeFilterTags
+          : [],
       });
       return res.json(refreshGuestPayload(req.guest.id));
     } catch (err) {

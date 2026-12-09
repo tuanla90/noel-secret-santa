@@ -27,6 +27,7 @@ export interface EventsHubProps {
   events: MyEventsBundle;
   wallet: WalletSummary;
   assignment: SecretAssignment | null;
+  onGoToCabinetTab?: () => void;
   onMeUpdated: (payload: MePayload) => Promise<void>;
   onHintsUpdated: (hints: SecretHintPublic[]) => void;
 }
@@ -63,6 +64,7 @@ export function EventsHub({
   events,
   wallet,
   assignment,
+  onGoToCabinetTab,
   onMeUpdated,
   onHintsUpdated,
 }: EventsHubProps) {
@@ -353,6 +355,18 @@ export function EventsHub({
             4. Đoán Santa ({events.detective.guessOpen ? 'Đang mở' : events.detective.scored ? 'Đã chấm' : 'Đang đóng'})
           </span>
         </button>
+
+        {onGoToCabinetTab && (
+          <button
+            type="button"
+            className="btn btn-forest btn-sm"
+            onClick={onGoToCabinetTab}
+          >
+            <span>
+              5. Kê khai Tủ Quà Noel (+100 / +80 / +50 Điểm &amp; Xu)
+            </span>
+          </button>
+        )}
       </div>
 
       {feedback && (

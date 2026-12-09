@@ -217,14 +217,19 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Blind Box + Ta
     b.matchedPurchasedTags.includes('Nến thơm')
   );
   assert.ok(matchedSlot0);
+  assert.ok(Array.isArray(matchedSlot0.hobbiesTags));
+  assert.ok(matchedSlot0.hobbiesTags.includes('Nến thơm'));
 
-  // Client 0 opens first box (0 Xu), then rerolls once (-50 Xu -> 120 Xu), then locks (+50 XP & +50 Xu -> 250 XP, 170 Xu)
+  // Client 0 spins Lucky Wheel on filtered slice pool (activeFilterTags: ['Nến thơm'], 0 Xu), then rerolls once (-50 Xu -> 120 Xu), then locks (+50 XP & +50 Xu -> 250 XP, 170 Xu)
   const open0 = await clients[0].client.request('POST', '/api/events/blind-box/open', {
-    slotIndex: matchedSlot0.slotIndex,
     isReroll: false,
+    activeFilterTags: ['Nến thơm'],
   });
   assert.equal(open0.status, 200);
   assert.equal(open0.data.wallet.coinsBalance, 170);
+  assert.ok(
+    open0.data.events.arena.myState.previewCandidate.hobbiesTags.includes('Nến thơm')
+  );
 
   const reroll0 = await clients[0].client.request('POST', '/api/events/blind-box/open', {
     isReroll: true,
@@ -425,4 +430,30 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Blind Box + Ta
 
   const santaAfterGuessed = await clients[1].client.request('GET', '/api/me');
   assert.equal(santaAfterGuessed.data.wallet.xpTotal, 430); // Zero penalty!
+  const coinsBeforeCab = santaAfterGuessed.data.wallet.coinsBalance;
+
+  // --- BONUS: Tủ Quà Noel point tiers (+100, +80, +50, plus +60 special creative = +290 XP/Xu) ---
+  const cabIds = [];
+  for (let k = 1; k <= 3; k++) {
+    const cabRes = await clients[1].client.request('POST', '/api/me/cabinet', {
+      activityType: 'mini_gift',
+      note: `Quà tủ bí mật đợt ${k}`,
+      proofUrl: `https://drive.google.com/example-proof-${k}`,
+    });
+    assert.equal(cabRes.status, 201);
+    const newestCab = [...cabRes.data.myCabinetDeclarations].sort((a, b) => b.id - a.id)[0];
+    cabIds.push(newestCab.id);
+  }
+
+  for (let idx = 0; idx < cabIds.length; idx++) {
+    const appRes = await admin.request('PUT', `/api/admin/cabinet/${cabIds[idx]}`, {
+      adminStatus: 'approved',
+      specialCreative: idx === 2,
+    });
+    assert.equal(appRes.status, 200);
+  }
+
+  const santaAfterCab = await clients[1].client.request('GET', '/api/me');
+  assert.equal(santaAfterCab.data.wallet.xpTotal, 430 + 290);
+  assert.equal(santaAfterCab.data.wallet.coinsBalance, coinsBeforeCab + 290);
 });

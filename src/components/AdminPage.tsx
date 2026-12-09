@@ -1162,10 +1162,10 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
           <div id="admin-cabinet-panel">
             <div className="admin-panel" style={{ background: 'var(--snow-soft)' }}>
               <h2 className="admin-panel-title" style={{ color: 'var(--pine-green)' }}>
-                Theo Dõi Kê Khai Quà Tủ Noel &amp; Quỹ Hoạt Động TT
+                Theo Dõi Kê Khai Quà Tủ Noel — Duyệt Cộng Điểm/Xu &amp; Quỹ Hoạt Động TT
               </h2>
               <p className="field-hint" style={{ marginBottom: '14px' }}>
-                Admin xem được <strong>ai đã kê khai quà bỏ vào Tủ quà Noel</strong> cùng ảnh tự chụp/link minh chứng để duyệt mức Sponsor <strong>50.000đ</strong> (&ge;1 hoạt động) hoặc <strong>100.000đ</strong> (&ge;2 hoạt động / sáng tạo đặc biệt). Tuyệt đối không lộ tên người nhận!
+                Khi Admin bấm <strong>Duyệt</strong>, hệ thống <strong>tự động cộng Điểm Xếp Hạng + Xu Noel</strong> cho thành viên (Lần 1: <strong>+100 Điểm/Xu</strong> · Lần 2: <strong>+80 Điểm/Xu</strong> · Lần 3–5: <strong>+50 Điểm/Xu</strong> · Sáng tạo đặc biệt: <strong>+60 Điểm/Xu</strong>), đồng thời tính Sponsor <strong>50.000đ – 100.000đ</strong> vào quỹ TT. Tuyệt đối không lộ tên người nhận!
               </p>
 
               <div className="progress-metrics" style={{ marginBottom: '12px' }}>
@@ -1323,7 +1323,7 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                               }
                             >
                               <Check size={13} />
-                              <span>Duyệt (50k/100k)</span>
+                              <span>Duyệt (+Điểm/Xu &amp; Quỹ)</span>
                             </button>
                             <button
                               type="button"
@@ -1338,7 +1338,7 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                               }
                             >
                               <Sparkles size={13} />
-                              <span>Sáng tạo đặc biệt (100k)</span>
+                              <span>Duyệt Sáng tạo (+Bonus 60 Điểm/Xu)</span>
                             </button>
                             <button
                               type="button"

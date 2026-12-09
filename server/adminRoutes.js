@@ -262,7 +262,7 @@ export function registerAdminCoreRoutes({
       'UPDATE cabinet_declarations SET admin_status = ?, special_creative = ?, updated_at = ? WHERE id = ?'
     ).run(nextStatus, nextCreative, now, id);
 
-    // Tự động cộng Điểm Xếp Hạng + Xu Noel khi được duyệt (trần tối đa 2 lượt chuẩn + 1 thưởng sáng tạo)
+    // Tự động cộng Điểm Xếp Hạng + Xu Noel khi được duyệt (trần tối đa 5 lượt chuẩn + 1 thưởng sáng tạo)
     syncCabinetApprovalRewards(db, Number(existing.guest_id));
 
     const updated = db

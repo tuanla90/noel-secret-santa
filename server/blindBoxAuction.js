@@ -207,11 +207,14 @@ export function getBlindBoxArenaPayload(db, cryptoCtx, giverId) {
 
     return {
       slotIndex: slot.slotIndex,
-      label: `Túi Mù #${String(slot.slotIndex).padStart(2, '0')}`,
+      label: `Hồ sơ #${String(slot.slotIndex).padStart(2, '0')}`,
       settled,
       lockedByDeadlockGuard,
       canPickInFallback,
       interestedCount: settled ? 0 : interestedCountMap.get(rid) || 0,
+      hobbiesTags: slot.profile.hobbiesTags,
+      hobbiesNote: slot.profile.hobbiesNote,
+      wishlistCount: slot.profile.wishlist.length,
       matchedPurchasedTags,
     };
   });
@@ -351,13 +354,13 @@ export function openOrRerollBlindBox(
   db,
   cryptoCtx,
   giverId,
-  { slotIndex, isReroll = false }
+  { slotIndex, isReroll = false, activeFilterTags = [] }
 ) {
   const phases = getAllEventPhases(db);
   if (phases.blind_box?.status !== 'open') {
     throw new SecretSantaError(
       403,
-      'Sàn Túi Mù hiện chưa được BTC mở hoặc đã khép lại.'
+      'Vòng Quay Secret Santa hiện chưa được BTC mở hoặc đã khép lại.'
     );
   }
 
@@ -365,9 +368,18 @@ export function openOrRerollBlindBox(
   if (state.locked_target_id) {
     throw new SecretSantaError(
       409,
-      'Bạn đã chốt mục tiêu Túi Mù rồi, không thể xé túi khác.'
+      'Bạn đã chốt mục tiêu rồi, không thể quay thêm.'
     );
   }
+
+  const purchasedSet = new Set(
+    safeParseArray(state.purchased_tags_json).map(String)
+  );
+  const requestedTags = Array.isArray(activeFilterTags)
+    ? activeFilterTags
+        .map((t) => String(t || '').trim())
+        .filter((t) => t && purchasedSet.has(t))
+    : [];
 
   const activeGuests = db
     .prepare('SELECT * FROM guests WHERE active = 1 ORDER BY id ASC')
@@ -379,12 +391,21 @@ export function openOrRerollBlindBox(
   }
   const settledIds = new Set(assignments.map((a) => a.recipientId));
   const shuffled = computeShuffledBoxesForGiver(activeGuests, giverId);
-  const availableSlots = shuffled.filter(
+  let availableSlots = shuffled.filter(
     (s) => !settledIds.has(Number(s.profile.id))
   );
 
+  if (requestedTags.length > 0) {
+    availableSlots = availableSlots.filter((s) =>
+      requestedTags.every((tag) => s.profile.hobbiesTags.includes(tag))
+    );
+  }
+
   if (availableSlots.length === 0) {
-    throw new SecretSantaError(409, 'Không còn Túi Mù nào trống trên sàn.');
+    throw new SecretSantaError(
+      400,
+      'Không có hồ sơ trống nào khớp tổ hợp Tag đang lọc trên Vòng Quay — hãy tắt bớt 1 Tag lọc nhé!'
+    );
   }
 
   const hasCurrentPreview = Boolean(state.preview_recipient_id);

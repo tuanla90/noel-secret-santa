@@ -243,6 +243,9 @@ export function SecretSantaSection({
                   events={me.events}
                   wallet={me.wallet}
                   assignment={me.assignment}
+                  onGoToCabinetTab={
+                    me.assignment ? () => setActiveTab('santa') : undefined
+                  }
                   onMeUpdated={handleMeUpdated}
                   onHintsUpdated={onHintsUpdated}
                 />

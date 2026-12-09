@@ -234,6 +234,9 @@ export interface BlindBoxSlotItem {
   lockedByDeadlockGuard: boolean;
   canPickInFallback: boolean;
   interestedCount: number;
+  hobbiesTags: string[];
+  hobbiesNote: string;
+  wishlistCount: number;
   matchedPurchasedTags: string[];
 }
 
