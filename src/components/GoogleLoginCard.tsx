@@ -1,19 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  CheckCircle2,
   Lock,
   Search,
   ShieldAlert,
-  UserCheck,
   Users,
 } from 'lucide-react';
 import { api, ApiError } from '../api';
-import type {
-  GoogleUnlinkedGuestOption,
-  GuestPublicSummary,
-  MePayload,
-} from '../types';
+import type { GuestPublicSummary, MePayload } from '../types';
 import { matchesSearchQuery } from '../utils/text';
 
 interface GoogleCredentialResponse {
@@ -52,7 +46,7 @@ declare global {
 }
 
 /**
- * Thuộc tính đầu vào cho thẻ Đăng nhập bằng Google (Google Identity Services).
+ * Thuộc tính đầu vào cho thẻ Đăng nhập bằng Google (khớp cứng email @ncb-bank.vn).
  */
 export interface GoogleLoginCardProps {
   googleClientId: string;
@@ -76,8 +70,7 @@ function isEmbeddedWebView(): boolean {
 }
 
 /**
- * Giao diện xác thực chính chủ qua Google OAuth 2.0 (Sign in with Google)
- * kèm bước liên kết 1-1 cố định với tên thành viên ở lần đăng nhập đầu tiên.
+ * Giao diện đăng nhập Google OAuth 2.0 bắt buộc khớp chính xác email @ncb-bank.vn trong danh sách.
  */
 export function GoogleLoginCard({
   googleClientId,
@@ -93,18 +86,6 @@ export function GoogleLoginCard({
   const [verifying, setVerifying] = useState(false);
   const [errorText, setErrorText] = useState('');
 
-  // Trạng thái liên kết tên thành viên ở lần đầu đăng nhập bằng Gmail cá nhân
-  const [pendingLink, setPendingLink] = useState<{
-    linkToken: string;
-    email: string;
-    googleName: string;
-    availableGuests: GoogleUnlinkedGuestOption[];
-  } | null>(null);
-  const [linkSearch, setLinkSearch] = useState('');
-  const [selectedGuestId, setSelectedGuestId] = useState<number | null>(null);
-  const [linkingBusy, setLinkingBusy] = useState(false);
-
-  // Bảng xem tiến độ Wishlist chỉ đọc
   const [showDirectory, setShowDirectory] = useState(false);
   const [searchGuest, setSearchGuest] = useState('');
 
@@ -149,7 +130,7 @@ export function GoogleLoginCard({
   }, [googleClientId]);
 
   useEffect(() => {
-    if (!googleClientId || !sdkReady || pendingLink) return;
+    if (!googleClientId || !sdkReady) return;
     const gsi = window.google?.accounts?.id;
     const container = buttonContainerRef.current;
     if (!gsi || !container) return;
@@ -171,14 +152,9 @@ export function GoogleLoginCard({
           if (res.status === 'authenticated') {
             await onAuthRef.current(res.me);
           } else {
-            setPendingLink({
-              linkToken: res.linkToken,
-              email: res.googleProfile.email,
-              googleName: res.googleProfile.name,
-              availableGuests: res.availableGuests,
-            });
-            setSelectedGuestId(null);
-            setLinkSearch('');
+            setErrorText(
+              'Email này không nằm trong danh sách được phép truy cập. Vui lòng dùng đúng email @ncb-bank.vn của bạn.'
+            );
           }
         } catch (err) {
           setErrorText(
@@ -202,14 +178,7 @@ export function GoogleLoginCard({
       width: 300,
       locale: 'vi',
     });
-  }, [googleClientId, sdkReady, pendingLink]);
-
-  const filteredUnlinked = useMemo(() => {
-    if (!pendingLink) return [];
-    return pendingLink.availableGuests.filter((g) =>
-      matchesSearchQuery(linkSearch, g.name, g.nickname)
-    );
-  }, [pendingLink, linkSearch]);
+  }, [googleClientId, sdkReady]);
 
   const filteredGuests = useMemo(() => {
     return guests.filter((g) =>
@@ -217,35 +186,9 @@ export function GoogleLoginCard({
     );
   }, [guests, searchGuest]);
 
-  const handleConfirmLink = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pendingLink || !selectedGuestId) {
-      setErrorText('Vui lòng chọn đúng tên của bạn trong danh sách.');
-      return;
-    }
-    setLinkingBusy(true);
-    setErrorText('');
-    try {
-      const mePayload = await api.linkGoogleAccount(
-        pendingLink.linkToken,
-        selectedGuestId
-      );
-      setPendingLink(null);
-      await onAuthenticated(mePayload);
-    } catch (err) {
-      setErrorText(
-        err instanceof ApiError
-          ? err.message
-          : 'Không thể liên kết tài khoản Google lúc này.'
-      );
-    } finally {
-      setLinkingBusy(false);
-    }
-  };
-
   return (
     <div className="guest-selector-card" id="google-login-card">
-      <div style={{ maxWidth: '580px', margin: '0 auto', padding: '8px 0 12px' }}>
+      <div style={{ maxWidth: '560px', margin: '0 auto', padding: '8px 0 12px' }}>
         <div style={{ textAlign: 'center', marginBottom: '20px' }}>
           <div
             style={{
@@ -262,17 +205,14 @@ export function GoogleLoginCard({
             }}
           >
             <Lock size={14} />
-            <span>Xác thực chính chủ Google OAuth 2.0</span>
+            <span>Xác thực Google theo danh sách TT Data &amp; AIML</span>
           </div>
           <h3 style={{ fontSize: '1.45rem', fontWeight: 700, marginBottom: '6px' }}>
-            {pendingLink
-              ? 'Liên kết tài khoản Google của bạn'
-              : 'Đăng nhập bằng Google (Gmail)'}
+            Đăng nhập bằng Google (@ncb-bank.vn)
           </h3>
           <p className="field-hint">
-            {pendingLink
-              ? 'Chỉ cần chọn đúng tên của bạn 1 lần duy nhất. Từ lần sau bấm Đăng nhập bằng Google là vào thẳng!'
-              : 'Sử dụng tài khoản Google cá nhân của bạn để bảo vệ tuyệt đối hồ sơ Wishlist & kết quả bốc thăm Secret Santa.'}
+            Bắt buộc sử dụng tài khoản Google gắn với đúng địa chỉ email công ty{' '}
+            <strong>@ncb-bank.vn</strong> của bạn trong danh sách. Các email không khớp danh sách sẽ không thể truy cập.
           </p>
         </div>
 
@@ -297,133 +237,6 @@ export function GoogleLoginCard({
               để dán mã <code>GOOGLE_CLIENT_ID</code> kích hoạt nút đăng nhập Google.
             </div>
           </div>
-        ) : pendingLink ? (
-          <form onSubmit={handleConfirmLink} className="form-stack" style={{ gap: '16px' }}>
-            <div
-              style={{
-                padding: '12px 16px',
-                borderRadius: '12px',
-                background: 'rgba(20, 107, 83, 0.08)',
-                border: '1px solid rgba(20, 107, 83, 0.22)',
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '10px',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <CheckCircle2 size={18} style={{ color: 'var(--forest)', flexShrink: 0 }} />
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.95rem' }}>
-                    {pendingLink.email}
-                  </div>
-                  {pendingLink.googleName && (
-                    <div className="field-hint">
-                      Tài khoản Google: {pendingLink.googleName}
-                    </div>
-                  )}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => {
-                  setPendingLink(null);
-                  setErrorText('');
-                }}
-              >
-                Đổi Gmail khác
-              </button>
-            </div>
-
-            <div className="alert alert-warn" style={{ padding: '10px 14px' }}>
-              <ShieldAlert size={17} style={{ flexShrink: 0, marginTop: '2px' }} />
-              <span style={{ fontSize: '0.86rem' }}>
-                <strong>Lưu ý minh bạch:</strong> Địa chỉ Gmail thật{' '}
-                <strong>{pendingLink.email}</strong> sẽ được ghi nhận vào danh sách quản trị của BTC và khóa cố định 1-1 với tên bạn chọn. Vui lòng chọn đúng tên của chính bạn.
-              </span>
-            </div>
-
-            <div className="search-box" style={{ width: '100%' }}>
-              <Search size={16} className="search-box-icon" />
-              <input
-                id="google-link-search-input"
-                type="text"
-                className="input"
-                placeholder="Tìm tên của bạn trong danh sách..."
-                value={linkSearch}
-                onChange={(e) => setLinkSearch(e.target.value)}
-              />
-            </div>
-
-            <div
-              style={{
-                maxHeight: '260px',
-                overflowY: 'auto',
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
-                gap: '8px',
-                padding: '4px 2px',
-              }}
-            >
-              {filteredUnlinked.length === 0 ? (
-                <p className="field-hint" style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '16px 0' }}>
-                  Không tìm thấy tên chưa liên kết phù hợp. Nếu tên của bạn đã bị ai đó liên kết nhầm, hãy báo BTC gỡ liên kết ngay nhé!
-                </p>
-              ) : (
-                filteredUnlinked.map((g) => {
-                  const isSelected = selectedGuestId === g.id;
-                  return (
-                    <button
-                      key={g.id}
-                      type="button"
-                      id={`google-link-guest-${g.id}`}
-                      className="guest-pick-tile"
-                      onClick={() => setSelectedGuestId(g.id)}
-                      style={{
-                        textAlign: 'left',
-                        padding: '10px 12px',
-                        borderColor: isSelected ? 'var(--burgundy)' : undefined,
-                        background: isSelected ? 'rgba(181, 18, 27, 0.06)' : undefined,
-                      }}
-                    >
-                      <div style={{ fontWeight: 700 }}>{g.name}</div>
-                      {g.nickname && (
-                        <div className="field-hint">{g.nickname}</div>
-                      )}
-                    </button>
-                  );
-                })
-              )}
-            </div>
-
-            {errorText && (
-              <div className="alert alert-error" role="alert">
-                <span>{errorText}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              id="confirm-google-link-btn"
-              className="btn btn-primary btn-lg"
-              style={{ width: '100%', justifyContent: 'center' }}
-              disabled={!selectedGuestId || linkingBusy}
-            >
-              <UserCheck size={17} />
-              <span>
-                {linkingBusy
-                  ? 'Đang liên kết tài khoản...'
-                  : selectedGuestId
-                    ? `Xác nhận tôi là ${
-                        pendingLink.availableGuests.find((x) => x.id === selectedGuestId)
-                          ?.name || ''
-                      }`
-                    : 'Chọn tên của bạn để tiếp tục'}
-              </span>
-            </button>
-          </form>
         ) : (
           <div
             style={{
@@ -445,8 +258,11 @@ export function GoogleLoginCard({
             )}
 
             {verifying && (
-              <p className="field-hint" style={{ fontWeight: 600, color: 'var(--burgundy)' }}>
-                Đang xác thực chữ ký bảo mật với Google...
+              <p
+                className="field-hint"
+                style={{ fontWeight: 600, color: 'var(--burgundy)' }}
+              >
+                Đang kiểm tra email @ncb-bank.vn với danh sách TT Data &amp; AIML...
               </p>
             )}
 
@@ -461,6 +277,14 @@ export function GoogleLoginCard({
                 <span>{errorText}</span>
               </div>
             )}
+
+            <p
+              className="field-hint"
+              style={{ textAlign: 'center', maxWidth: '480px', marginTop: '4px' }}
+            >
+              Mẹo: Nếu email <code>@ncb-bank.vn</code> của bạn chưa từng đăng ký Google, trong cửa sổ Google bấm{' '}
+              <strong>Tạo tài khoản → Sử dụng địa chỉ email hiện tại của tôi</strong> là dùng được ngay.
+            </p>
           </div>
         )}
       </div>

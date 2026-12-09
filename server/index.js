@@ -89,6 +89,24 @@ export function createApp(options = {}) {
       keyFilePath,
     });
 
+  // Dọn dẹp cặp ghép mồ côi nếu có thành viên bị loại khỏi danh sách chính thức
+  try {
+    const validIds = new Set(
+      db
+        .prepare('SELECT id FROM guests')
+        .all()
+        .map((r) => Number(r.id))
+    );
+    const allDec = listAllDecryptedAssignments(db, cryptoCtx);
+    for (const a of allDec) {
+      if (!validIds.has(a.giverId) || !validIds.has(a.recipientId)) {
+        db.prepare('DELETE FROM assignments WHERE id = ?').run(a.id);
+      }
+    }
+  } catch {
+    // ignore if encryption key changed on empty/corrupt test rows
+  }
+
   const adminPassword =
     options.adminPassword || process.env.ADMIN_PASSWORD || 'noel2026';
   const sessionSecret =

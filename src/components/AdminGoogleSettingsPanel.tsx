@@ -15,7 +15,7 @@ export interface AdminGoogleSettingsPanelProps {
 }
 
 /**
- * Bảng quản lý Google OAuth Client ID và chế độ tự liên kết Gmail 1 lần ngay trên trang /admin.
+ * Bảng quản lý Google OAuth Client ID trên trang /admin (chế độ khớp cứng email @ncb-bank.vn trong danh sách).
  */
 export function AdminGoogleSettingsPanel({
   config,
@@ -25,14 +25,12 @@ export function AdminGoogleSettingsPanel({
   onFeedback,
 }: AdminGoogleSettingsPanelProps) {
   const [clientIdInput, setClientIdInput] = useState(config.googleClientId);
-  const [allowSelfLink, setAllowSelfLink] = useState(config.allowGoogleSelfLink);
   const [saving, setSaving] = useState(false);
   const [showGuide, setShowGuide] = useState(!config.googleClientId);
 
   useEffect(() => {
     setClientIdInput(config.googleClientId);
-    setAllowSelfLink(config.allowGoogleSelfLink);
-  }, [config.googleClientId, config.allowGoogleSelfLink]);
+  }, [config.googleClientId]);
 
   const currentOrigin =
     typeof window !== 'undefined'
@@ -45,10 +43,9 @@ export function AdminGoogleSettingsPanel({
     try {
       await api.updateGoogleSettings({
         googleClientId: clientIdInput.trim(),
-        allowGoogleSelfLink: allowSelfLink,
       });
       await onUpdated();
-      onFeedback('success', 'Đã lưu cấu hình đăng nhập Google thành công.');
+      onFeedback('success', 'Đã lưu cấu hình Google Client ID thành công.');
     } catch (err) {
       onFeedback(
         'error',
@@ -76,7 +73,7 @@ export function AdminGoogleSettingsPanel({
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Lock size={18} style={{ color: 'var(--burgundy)' }} />
           <h2 className="admin-panel-title" style={{ marginBottom: 0 }}>
-            Cấu hình Đăng nhập Google (Sign in with Google)
+            Cấu hình Đăng nhập Google (Khớp cứng Email @ncb-bank.vn)
           </h2>
         </div>
 
@@ -85,7 +82,7 @@ export function AdminGoogleSettingsPanel({
             <span className="badge badge-success">
               <CheckCircle2 size={13} />
               <span>
-                Đang bật ({googleLinkedCount}/{totalActive} đã liên kết Gmail)
+                Đang bật ({googleLinkedCount}/{totalActive} đã đăng nhập)
               </span>
             </span>
           ) : (
@@ -157,19 +154,10 @@ export function AdminGoogleSettingsPanel({
             onChange={(e) => setClientIdInput(e.target.value)}
             disabled={config.clientIdSource === 'env'}
           />
+          <p className="field-hint" style={{ marginTop: '4px' }}>
+            Chế độ bảo mật nghiêm ngặt: Chỉ những tài khoản Google có email trùng khớp với cột Email (<code>@ncb-bank.vn</code>) trong bảng dưới mới được đăng nhập.
+          </p>
         </div>
-
-        <label className="checkbox-inline">
-          <input
-            id="admin-allow-google-self-link"
-            type="checkbox"
-            checked={allowSelfLink}
-            onChange={(e) => setAllowSelfLink(e.target.checked)}
-          />
-          <span>
-            Cho phép thành viên tự chọn tên 1 lần ở lần đăng nhập Google đầu tiên (khóa cứng 1-1 và ghi nhận địa chỉ Gmail thật vào bảng dưới; tắt đi nếu bạn muốn tự gán trước Gmail cho tất cả)
-          </span>
-        </label>
 
         <div>
           <button

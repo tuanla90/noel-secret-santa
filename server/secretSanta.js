@@ -66,28 +66,48 @@ export function computeEligibleRecipients(db, cryptoCtx, giverId) {
     .all()
     .map((r) => ({ ...r }));
 
-  const assignments = listAllDecryptedAssignments(db, cryptoCtx);
+  const activeIdSet = new Set(activeGuests.map((g) => Number(g.id)));
+  const assignments = listAllDecryptedAssignments(db, cryptoCtx).filter(
+    (a) => activeIdSet.has(a.giverId) && activeIdSet.has(a.recipientId)
+  );
   const pickedGiverIds = new Set(assignments.map((a) => a.giverId));
   const claimedRecipientIds = new Set(assignments.map((a) => a.recipientId));
 
   const remainingGivers = activeGuests.filter((g) => !pickedGiverIds.has(Number(g.id)));
-  const unclaimedRecipients = activeGuests.filter((g) => !claimedRecipientIds.has(Number(g.id)));
+  const allOtherGuests = activeGuests.filter((r) => Number(r.id) !== Number(giverId));
+  const unclaimedCandidates = allOtherGuests.filter(
+    (r) => !claimedRecipientIds.has(Number(r.id))
+  );
 
-  const candidates = unclaimedRecipients.filter((r) => Number(r.id) !== Number(giverId));
-
-  let eligible = candidates;
+  let eligible = unclaimedCandidates;
   let deadlockGuardActive = false;
 
   if (remainingGivers.length === 2) {
     const otherGiver = remainingGivers.find((g) => Number(g.id) !== Number(giverId));
     if (otherGiver && !claimedRecipientIds.has(Number(otherGiver.id))) {
-      eligible = candidates.filter((r) => Number(r.id) === Number(otherGiver.id));
+      eligible = unclaimedCandidates.filter(
+        (r) => Number(r.id) === Number(otherGiver.id)
+      );
       deadlockGuardActive = true;
     }
   }
 
+  const eligibleIdSet = new Set(eligible.map((g) => Number(g.id)));
+  const candidates = allOtherGuests.map((row) => {
+    const id = Number(row.id);
+    const alreadyClaimed = claimedRecipientIds.has(id);
+    const canPick = eligibleIdSet.has(id);
+    return {
+      ...formatGuestPublicProfile(row),
+      alreadyClaimed,
+      lockedByDeadlockGuard: !alreadyClaimed && !canPick,
+      canPick,
+    };
+  });
+
   return {
     eligible: eligible.map(formatGuestPublicProfile),
+    candidates,
     deadlockGuardActive,
     totalActive: activeGuests.length,
     remainingGiverCount: remainingGivers.length,

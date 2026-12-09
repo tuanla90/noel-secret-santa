@@ -2,14 +2,11 @@ import crypto from 'node:crypto';
 import {
   safeCompareText,
   setGuestSessionCookie,
-  signToken,
-  verifyToken,
 } from './auth.js';
 import { factoryResetDatabase, getGoogleAuthConfig } from './db.js';
 
 const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
 const JWKS_CACHE_TTL_MS = 50 * 60 * 1000;
-const LINK_TOKEN_TTL_SECONDS = 10 * 60;
 const VALID_GOOGLE_ISSUERS = new Set([
   'https://accounts.google.com',
   'accounts.google.com',
@@ -152,7 +149,8 @@ export async function verifyGoogleIdToken(idToken, expectedClientId) {
 }
 
 /**
- * Đăng ký các route xác thực Google OAuth 2.0 / Google Identity Services và quản trị Google cho Admin.
+ * Đăng ký các route xác thực Google OAuth 2.0 (khớp cứng với email @ncb-bank.vn trong danh sách).
+ * Nếu email Google không khớp chính xác với danh sách hiện có, từ chối truy cập ngay lập tức (403).
  * @param {object} params Tham số khởi tạo
  */
 export function registerGoogleAuthRoutes({
@@ -164,7 +162,6 @@ export function registerGoogleAuthRoutes({
   requireAdmin,
   verifyGoogleToken = verifyGoogleIdToken,
 }) {
-  // Cho phép cửa sổ popup Google Sign-In giao tiếp postMessage về trang chính an toàn
   app.use((req, res, next) => {
     if (!req.path.startsWith('/api')) {
       res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
@@ -172,29 +169,9 @@ export function registerGoogleAuthRoutes({
     next();
   });
 
-  function listUnlinkedGuests() {
-    return db
-      .prepare(
-        `
-        SELECT id, name, nickname
-        FROM guests
-        WHERE active = 1
-          AND TRIM(google_email) = ''
-          AND TRIM(google_sub) = ''
-        ORDER BY id ASC
-      `
-      )
-      .all()
-      .map((r) => ({
-        id: Number(r.id),
-        name: String(r.name),
-        nickname: String(r.nickname || ''),
-      }));
-  }
-
-  // 1. Xác thực Google ID Token: khớp thẳng vào hồ sơ hoặc trả về danh sách tên chưa gắn Gmail để liên kết 1 lần
+  // 1. Đăng nhập Google: bắt buộc email của tài khoản Google khớp chính xác cột email (@ncb-bank.vn) trong danh sách
   app.post('/api/auth/google', async (req, res) => {
-    const { googleClientId, allowGoogleSelfLink } = getGoogleAuthConfig(db);
+    const { googleClientId } = getGoogleAuthConfig(db);
     if (!googleClientId) {
       return res.status(503).json({
         error:
@@ -221,205 +198,77 @@ export function registerGoogleAuthRoutes({
       });
     }
 
-    const matchedRow =
-      db
-        .prepare(
-          'SELECT * FROM guests WHERE active = 1 AND google_sub = ? LIMIT 1'
-        )
-        .get(verified.sub) ||
-      db
-        .prepare(
-          'SELECT * FROM guests WHERE active = 1 AND LOWER(TRIM(google_email)) = ? LIMIT 1'
-        )
-        .get(verified.email) ||
-      db
-        .prepare(
-          'SELECT * FROM guests WHERE active = 1 AND LOWER(TRIM(email)) = ? LIMIT 1'
-        )
-        .get(verified.email);
+    const matchedRow = db
+      .prepare(
+        'SELECT * FROM guests WHERE active = 1 AND LOWER(TRIM(email)) = ? LIMIT 1'
+      )
+      .get(verified.email);
 
-    if (matchedRow) {
-      if (
-        matchedRow.google_sub &&
-        String(matchedRow.google_sub) !== verified.sub
-      ) {
-        return res.status(409).json({
-          error:
-            'Thành viên này đã được khóa với một tài khoản Google khác. Vui lòng liên hệ BTC nếu cần đổi tài khoản.',
-        });
-      }
-
-      const now = new Date().toISOString();
-      db.prepare(
-        'UPDATE guests SET google_email = ?, google_sub = ?, google_name = ?, updated_at = ? WHERE id = ?'
-      ).run(
-        verified.email,
-        verified.sub,
-        verified.name || String(matchedRow.google_name || ''),
-        now,
-        matchedRow.id
-      );
-
-      const updated = db
-        .prepare('SELECT * FROM guests WHERE id = ?')
-        .get(matchedRow.id);
-      setGuestSessionCookie(res, updated.id, sessionSecret);
-      return res.json({
-        status: 'authenticated',
-        me: buildMePayload(updated),
-      });
-    }
-
-    if (!allowGoogleSelfLink) {
+    if (!matchedRow) {
       return res.status(403).json({
-        error: `Tài khoản Google "${verified.email}" chưa được BTC khai báo trong danh sách. Vui lòng gửi địa chỉ Gmail này cho BTC thêm vào trang Quản lý.`,
+        error: `Email "${verified.email}" không nằm trong danh sách tham gia Secret Santa TT Data & AIML. Vui lòng đăng nhập Google bằng đúng email công ty (@ncb-bank.vn) của bạn.`,
       });
     }
 
-    const linkToken = signToken(
-      {
-        purpose: 'google_link',
-        sub: verified.sub,
-        email: verified.email,
-        name: verified.name,
-        iat: Date.now(),
-      },
-      sessionSecret
+    if (
+      matchedRow.google_sub &&
+      String(matchedRow.google_sub) !== verified.sub
+    ) {
+      return res.status(409).json({
+        error:
+          'Email này đã được gắn với một định danh Google khác. Vui lòng liên hệ BTC kiểm tra.',
+      });
+    }
+
+    const now = new Date().toISOString();
+    db.prepare(
+      'UPDATE guests SET google_email = ?, google_sub = ?, google_name = ?, updated_at = ? WHERE id = ?'
+    ).run(
+      verified.email,
+      verified.sub,
+      verified.name || String(matchedRow.google_name || ''),
+      now,
+      matchedRow.id
     );
 
+    const updated = db
+      .prepare('SELECT * FROM guests WHERE id = ?')
+      .get(matchedRow.id);
+    setGuestSessionCookie(res, updated.id, sessionSecret);
     return res.json({
-      status: 'needs_link',
-      linkToken,
-      googleProfile: {
-        email: verified.email,
-        name: verified.name,
-      },
-      availableGuests: listUnlinkedGuests(),
+      status: 'authenticated',
+      me: buildMePayload(updated),
     });
   });
 
-  // 2. Liên kết 1-1 vĩnh viễn tài khoản Google vừa xác thực với tên thành viên (chỉ cho phép thành viên chưa có ai liên kết)
-  app.post('/api/auth/google/link', (req, res) => {
-    const { allowGoogleSelfLink } = getGoogleAuthConfig(db);
-    if (!allowGoogleSelfLink) {
-      return res.status(403).json({
-        error:
-          'BTC đã khóa chế độ tự liên kết Gmail. Vui lòng gửi Gmail của bạn cho BTC gán trực tiếp trên trang Quản lý.',
-      });
-    }
-
-    const linkToken = String(req.body?.linkToken ?? '').trim();
-    const guestId = Number(req.body?.guestId);
-    if (!linkToken || !Number.isInteger(guestId) || guestId <= 0) {
-      return res.status(400).json({
-        error: 'Thông tin liên kết không hợp lệ. Vui lòng chọn tên của bạn.',
-      });
-    }
-
-    const payload = verifyToken(linkToken, sessionSecret, LINK_TOKEN_TTL_SECONDS);
-    if (
-      !payload ||
-      payload.purpose !== 'google_link' ||
-      typeof payload.sub !== 'string' ||
-      typeof payload.email !== 'string'
-    ) {
-      return res.status(401).json({
-        error:
-          'Phiên xác nhận Google đã hết hạn (quá 10 phút). Vui lòng bấm Đăng nhập bằng Google lại.',
-      });
-    }
-
-    const cleanEmail = payload.email.trim().toLowerCase();
-    const cleanSub = payload.sub.trim();
-    const cleanName = String(payload.name || '').trim().slice(0, 100);
-
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const alreadyBound = db
-        .prepare(
-          'SELECT id, name FROM guests WHERE google_sub = ? OR LOWER(TRIM(google_email)) = ? LIMIT 1'
-        )
-        .get(cleanSub, cleanEmail);
-      if (alreadyBound) {
-        db.exec('ROLLBACK');
-        return res.status(409).json({
-          error: `Tài khoản Google "${cleanEmail}" đã được liên kết với ${alreadyBound.name} rồi. Hãy bấm đăng nhập lại bằng Google.`,
-        });
-      }
-
-      const target = db
-        .prepare('SELECT * FROM guests WHERE id = ? AND active = 1')
-        .get(guestId);
-      if (!target) {
-        db.exec('ROLLBACK');
-        return res
-          .status(404)
-          .json({ error: 'Không tìm thấy thành viên này trong danh sách.' });
-      }
-
-      if (
-        String(target.google_sub || '').trim() ||
-        String(target.google_email || '').trim()
-      ) {
-        db.exec('ROLLBACK');
-        return res.status(409).json({
-          error:
-            'Tên thành viên này vừa được liên kết với một tài khoản Google khác. Nếu đây là tên của bạn, hãy báo ngay cho BTC kiểm tra!',
-        });
-      }
-
-      const now = new Date().toISOString();
-      db.prepare(
-        'UPDATE guests SET google_email = ?, google_sub = ?, google_name = ?, updated_at = ? WHERE id = ?'
-      ).run(cleanEmail, cleanSub, cleanName, now, guestId);
-
-      db.exec('COMMIT');
-
-      const updated = db
-        .prepare('SELECT * FROM guests WHERE id = ?')
-        .get(guestId);
-      setGuestSessionCookie(res, updated.id, sessionSecret);
-      return res.json(buildMePayload(updated));
-    } catch (err) {
-      try {
-        db.exec('ROLLBACK');
-      } catch {
-        // ignore
-      }
-      throw err;
-    }
+  // Khóa hẳn endpoint tự liên kết email cá nhân
+  app.post('/api/auth/google/link', (_req, res) => {
+    return res.status(403).json({
+      error:
+        'Hệ thống bắt buộc đăng nhập bằng đúng email công ty (@ncb-bank.vn) có sẵn trong danh sách, không hỗ trợ liên kết email cá nhân ngoài danh sách.',
+    });
   });
 
-  // 3. Admin cập nhật Google Client ID & chế độ tự liên kết Gmail ngay trên web /admin
+  // Admin cập nhật Google Client ID ngay trên web /admin
   app.put('/api/admin/google-settings', requireAdmin, (req, res) => {
     const b = req.body || {};
     const current = db
-      .prepare(
-        'SELECT google_client_id, allow_google_self_link FROM event_settings WHERE id = 1'
-      )
+      .prepare('SELECT google_client_id FROM event_settings WHERE id = 1')
       .get();
 
     const nextClientId =
       typeof b.googleClientId === 'string'
         ? b.googleClientId.trim().slice(0, 200)
         : String(current?.google_client_id || '');
-    const nextAllowSelfLink =
-      typeof b.allowGoogleSelfLink === 'boolean'
-        ? b.allowGoogleSelfLink
-          ? 1
-          : 0
-        : Number(current?.allow_google_self_link ?? 1)
-          ? 1
-          : 0;
 
     db.prepare(
-      'UPDATE event_settings SET google_client_id = ?, allow_google_self_link = ?, updated_at = ? WHERE id = 1'
-    ).run(nextClientId, nextAllowSelfLink, new Date().toISOString());
+      'UPDATE event_settings SET google_client_id = ?, allow_google_self_link = 0, updated_at = ? WHERE id = 1'
+    ).run(nextClientId, new Date().toISOString());
 
     return res.json(getGoogleAuthConfig(db));
   });
 
-  // 4. Admin gỡ liên kết Google của một thành viên (khi liên kết nhầm hoặc muốn đổi Gmail)
+  // Admin reset phiên định danh Google Sub (nếu cần)
   app.post('/api/admin/guests/:id/unlink-google', requireAdmin, (req, res) => {
     const id = Number(req.params.id);
     if (!Number.isInteger(id)) {
@@ -436,7 +285,7 @@ export function registerGoogleAuthRoutes({
     return res.json({ ok: true });
   });
 
-  // 5. Admin khôi phục toàn bộ cơ sở dữ liệu về mặc định (giữ lại Google Client ID)
+  // Admin khôi phục toàn bộ cơ sở dữ liệu về mặc định (giữ lại Google Client ID)
   app.post('/api/admin/factory-reset', requireAdmin, (req, res) => {
     const password = String(req.body?.password ?? '');
     if (!safeCompareText(password, adminPassword)) {

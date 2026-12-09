@@ -3,12 +3,13 @@ import {
   AlertTriangle,
   ExternalLink,
   Gift,
+  Lock,
   Search,
   Shuffle,
   Sparkles,
 } from 'lucide-react';
 import { api, ApiError } from '../api';
-import type { EligiblePool, GuestProfile, MePayload } from '../types';
+import type { EligiblePool, GuestProfile, MePayload, RecipientCandidate } from '../types';
 import { matchesSearchQuery } from '../utils/text';
 
 interface PickRecipientBoardProps {
@@ -25,6 +26,10 @@ const RSVP_BADGE: Record<string, { label: string; className: string }> = {
   pending: { label: 'Chưa RSVP', className: 'badge badge-neutral' },
 };
 
+/**
+ * Bảng chọn người nhận quà Secret Santa.
+ * Những thành viên đã được Santa khác chọn vẫn hiển thị trên lưới ở trạng thái disabled (không biến mất).
+ */
 export function PickRecipientBoard({
   myProfile,
   pool,
@@ -33,13 +38,25 @@ export function PickRecipientBoard({
 }: PickRecipientBoardProps) {
   const [search, setSearch] = useState('');
   const [onlyWithWishlist, setOnlyWithWishlist] = useState(false);
-  const [confirmTarget, setConfirmTarget] = useState<GuestProfile | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<RecipientCandidate | null>(null);
   const [shufflingName, setShufflingName] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
+  const allCandidates: RecipientCandidate[] = useMemo(() => {
+    if (Array.isArray(pool.candidates) && pool.candidates.length > 0) {
+      return pool.candidates;
+    }
+    return pool.eligible.map((g) => ({
+      ...g,
+      alreadyClaimed: false,
+      lockedByDeadlockGuard: false,
+      canPick: true,
+    }));
+  }, [pool.candidates, pool.eligible]);
+
   const filteredCandidates = useMemo(() => {
-    return pool.eligible.filter((g) => {
+    return allCandidates.filter((g) => {
       if (onlyWithWishlist && !g.hasWishlist) return false;
       return matchesSearchQuery(
         search,
@@ -49,10 +66,15 @@ export function PickRecipientBoard({
         ...g.wishlist.map((w) => w.title)
       );
     });
-  }, [pool.eligible, search, onlyWithWishlist]);
+  }, [allCandidates, search, onlyWithWishlist]);
+
+  const claimedCount = useMemo(
+    () => allCandidates.filter((c) => c.alreadyClaimed).length,
+    [allCandidates]
+  );
 
   const handleManualConfirm = async () => {
-    if (!confirmTarget) return;
+    if (!confirmTarget || !confirmTarget.canPick) return;
     setError('');
     setSubmitting(true);
     try {
@@ -154,7 +176,8 @@ export function PickRecipientBoard({
         <div>
           <h3 className="random-hero-title">Muốn giữ bất ngờ trọn vẹn?</h3>
           <p className="field-hint" style={{ marginTop: '4px' }}>
-            Còn <strong>{pool.eligible.length}</strong> người hợp lệ chưa có Secret Santa. Chọn ngẫu nhiên hoặc xem wishlist bên dưới để chọn đích danh.
+            Còn <strong>{pool.eligible.length}</strong> người có thể chọn (đã có{' '}
+            <strong>{claimedCount}</strong> người được Santa khác chọn). Chọn ngẫu nhiên hoặc xem wishlist bên dưới để chọn đích danh.
           </p>
         </div>
         <button
@@ -209,11 +232,22 @@ export function PickRecipientBoard({
         <div className="recipient-grid">
           {filteredCandidates.map((candidate) => {
             const rsvpMeta = RSVP_BADGE[candidate.rsvpStatus] || RSVP_BADGE.pending;
+            const isDisabled = !candidate.canPick;
             return (
               <article
                 key={candidate.id}
                 className="recipient-card"
                 id={`recipient-card-${candidate.id}`}
+                aria-disabled={isDisabled}
+                style={
+                  isDisabled
+                    ? {
+                        opacity: 0.58,
+                        background: 'var(--snow-soft, #f7f4ef)',
+                        borderStyle: 'dashed',
+                      }
+                    : undefined
+                }
               >
                 <div>
                   <div className="recipient-card-head">
@@ -225,7 +259,19 @@ export function PickRecipientBoard({
                         </div>
                       )}
                     </div>
-                    <span className={rsvpMeta.className}>{rsvpMeta.label}</span>
+                    {candidate.alreadyClaimed ? (
+                      <span className="badge badge-neutral">
+                        <Lock size={11} />
+                        <span>Đã được chọn</span>
+                      </span>
+                    ) : candidate.lockedByDeadlockGuard ? (
+                      <span className="badge badge-warn">
+                        <Lock size={11} />
+                        <span>Khóa chống kẹt</span>
+                      </span>
+                    ) : (
+                      <span className={rsvpMeta.className}>{rsvpMeta.label}</span>
+                    )}
                   </div>
 
                   {candidate.hobbiesTags.length > 0 && (
@@ -302,17 +348,38 @@ export function PickRecipientBoard({
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  id={`pick-recipient-btn-${candidate.id}`}
-                  className="btn btn-forest"
-                  style={{ width: '100%' }}
-                  onClick={() => setConfirmTarget(candidate)}
-                  disabled={submitting}
-                >
-                  <Gift size={16} />
-                  <span>Chọn tặng {candidate.name}</span>
-                </button>
+                {candidate.canPick ? (
+                  <button
+                    type="button"
+                    id={`pick-recipient-btn-${candidate.id}`}
+                    className="btn btn-forest"
+                    style={{ width: '100%' }}
+                    onClick={() => setConfirmTarget(candidate)}
+                    disabled={submitting}
+                  >
+                    <Gift size={16} />
+                    <span>Chọn tặng {candidate.name}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    id={`pick-recipient-btn-${candidate.id}`}
+                    className="btn btn-outline"
+                    style={{
+                      width: '100%',
+                      cursor: 'not-allowed',
+                      opacity: 0.85,
+                    }}
+                    disabled
+                  >
+                    <Lock size={15} />
+                    <span>
+                      {candidate.alreadyClaimed
+                        ? 'Đã có Santa chọn'
+                        : 'Tạm khóa chống kẹt lượt cuối'}
+                    </span>
+                  </button>
+                )}
               </article>
             );
           })}

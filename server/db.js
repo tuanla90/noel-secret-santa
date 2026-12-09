@@ -3,8 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  REMOVED_DIRECTORY_EMAILS,
+  REMOVED_DIRECTORY_NAMES,
   TT_DATA_AIML_GUEST_DIRECTORY,
   findDirectoryEntryByName,
+  normalizeDirectoryName,
   normalizeEmployeeCode,
   normalizeNcbEmail,
 } from './guestDirectory.js';
@@ -406,8 +409,25 @@ export function migrateGuestsAuthColumns(db) {
     .prepare('SELECT id, name, email, employee_code FROM guests')
     .all();
 
+  // Tự động gỡ các thành viên đã loại khỏi danh sách chính thức (vd: Nguyễn Hoài Nam)
+  const removedEmailSet = new Set(REMOVED_DIRECTORY_EMAILS);
+  const removedNameSet = new Set(REMOVED_DIRECTORY_NAMES);
+  for (const row of existingGuests) {
+    const rowEmail = normalizeNcbEmail(row.email);
+    const rowNormName = normalizeDirectoryName(row.name);
+    if (removedEmailSet.has(rowEmail) || removedNameSet.has(rowNormName)) {
+      db.prepare('DELETE FROM secret_hints WHERE recipient_id = ?').run(Number(row.id));
+      db.prepare('DELETE FROM cabinet_declarations WHERE guest_id = ?').run(Number(row.id));
+      db.prepare('DELETE FROM guests WHERE id = ?').run(Number(row.id));
+    }
+  }
+
+  const remainingGuests = db
+    .prepare('SELECT id, name, email, employee_code FROM guests')
+    .all();
+
   const usedEmails = new Set(
-    existingGuests
+    remainingGuests
       .map((g) => normalizeNcbEmail(g.email))
       .filter(Boolean)
   );
@@ -416,7 +436,7 @@ export function migrateGuestsAuthColumns(db) {
     'UPDATE guests SET email = ?, employee_code = ? WHERE id = ?'
   );
 
-  for (const row of existingGuests) {
+  for (const row of remainingGuests) {
     const currentEmail = normalizeNcbEmail(row.email);
     const currentCode = normalizeEmployeeCode(row.employee_code);
     if (currentEmail) continue;

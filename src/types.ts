@@ -139,8 +139,15 @@ export interface SecretAssignment {
   recipient: GuestProfile;
 }
 
+export interface RecipientCandidate extends GuestProfile {
+  alreadyClaimed: boolean;
+  lockedByDeadlockGuard: boolean;
+  canPick: boolean;
+}
+
 export interface EligiblePool {
   eligible: GuestProfile[];
+  candidates: RecipientCandidate[];
   deadlockGuardActive: boolean;
   totalActive: number;
   remainingGiverCount: number;

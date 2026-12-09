@@ -1,9 +1,8 @@
 # Agent Changelog
 
-## 2026-12-09 — Chuyển sang xác thực chính chủ Google OAuth 2.0 (Sign in with Google)
+## 2026-12-09 — Khóa cứng Google OAuth theo email `@ncb-bank.vn` (39 thành viên) & giữ hiển thị `disabled` cho người đã được chọn
 
-- **`server/googleAuth.js`** *(mới)*: Xác thực chữ ký mật mã RS256 của Google ID Token qua chứng chỉ công khai Google JWKS bằng `node:crypto` thuần (không cài thêm thư viện ngoài); hỗ trợ khớp thẳng theo `google_sub` / `google_email` / `email` và luồng liên kết 1-1 cố định Gmail cá nhân ở lần đăng nhập đầu tiên, kèm API Admin quản lý `googleClientId`, bật/tắt tự liên kết và gỡ liên kết Gmail.
-- **`server/db.js`**: Nâng cấp tự động bảng `guests` (`google_email`, `google_sub`, `google_name`) và `event_settings` (`google_client_id`, `allow_google_self_link`); khi Factory Reset vẫn giữ nguyên `google_client_id` đã cấu hình.
-- **`server/index.js`**: Khóa toàn bộ các endpoint đăng nhập PIN và Mã nhân sự cũ (`403`), chỉ cho phép đăng nhập qua Google OAuth 2.0.
-- **`src/components/GoogleLoginCard.tsx`** *(mới)* & **`src/components/AdminGoogleSettingsPanel.tsx`** *(mới)*: Tích hợp nút **Sign in with Google** chuẩn Google Identity Services, giao diện chọn tên liên kết 1 lần minh bạch và bảng dán `Google Client ID` kèm hướng dẫn 4 bước ngay trên `/admin`.
-- **`server/test.mjs`**: Kiểm thử mật mã RS256 thật với cặp khóa RSA-2048, chống giả mạo token, chống chiếm tài khoản đã liên kết và mô phỏng 40 thành viên đăng nhập Google.
+- **`server/guestDirectory.js` & `server/db.js`**: Loại bỏ hoàn toàn `Nguyễn Hoài Nam` (`namnh10@ncb-bank.vn`) khỏi danh bạ mặc định (còn 39 thành viên) và tự động xóa bản ghi này khỏi cơ sở dữ liệu hiện có khi khởi động.
+- **`server/googleAuth.js`**: Bắt buộc tài khoản Google đăng nhập phải có địa chỉ email trùng khớp chính xác với cột `email` (`@ncb-bank.vn` ở cột D file Excel); từ chối `403` ngay lập tức mọi email cá nhân ngoài danh sách và khóa hẳn endpoint tự liên kết Gmail cá nhân.
+- **`server/secretSanta.js` & `src/components/PickRecipientBoard.tsx`**: Trả về đầy đủ danh sách 38 đồng nghiệp còn lại trong `pool.candidates`; những người đã được Santa khác chọn (hoặc khóa chống kẹt lượt cuối) không còn biến mất mà hiển thị ở trạng thái mờ (`disabled`), không thể bấm chọn.
+- **`src/components/GoogleLoginCard.tsx`, `src/components/AdminGoogleSettingsPanel.tsx`, `src/components/AdminPage.tsx`**: Tinh gọn giao diện đăng nhập Google và quản trị `/admin` theo chuẩn khớp cứng email `@ncb-bank.vn`.

@@ -1,12 +1,14 @@
 /**
- * Danh bạ email @ncb-bank.vn và Mã nhân sự của 40 thành viên TT Data & AIML
- * (Trích xuất chính xác từ tệp Trung tâm Dữ liệu và AIML.xlsx).
+ * Danh bạ email @ncb-bank.vn và Mã nhân sự của 39 thành viên TT Data & AIML
+ * (Trích xuất từ cột D tệp Trung tâm Dữ liệu và AIML.xlsx, đã loại trừ Nguyễn Hoài Nam).
  */
 
 export const DEFAULT_EMAIL_DOMAIN = 'ncb-bank.vn';
 
+export const REMOVED_DIRECTORY_EMAILS = ['namnh10@ncb-bank.vn'];
+export const REMOVED_DIRECTORY_NAMES = ['nguyễn hoài nam'];
+
 export const TT_DATA_AIML_GUEST_DIRECTORY = [
-  { name: 'Nguyễn Hoài Nam', email: 'namnh10@ncb-bank.vn', employeeCode: '1.2023.A09898' },
   { name: 'Bùi Nhật Dương', email: 'duongbn@ncb-bank.vn', employeeCode: '1.2023.A09899' },
   { name: 'Lê Văn Huân', email: 'huanlv@ncb-bank.vn', employeeCode: '1.2025.A11681' },
   { name: 'Đặng Hoàng Minh', email: 'minhdh2@ncb-bank.vn', employeeCode: '1.2025.A12434' },
@@ -150,13 +152,8 @@ export function parseBulkGuestLine(rawLine) {
   let employeeCode = '';
 
   for (const part of parts) {
-    if (part.includes('@')) {
-      const lowered = part.toLowerCase();
-      if (lowered.endsWith(`@${DEFAULT_EMAIL_DOMAIN}`)) {
-        if (!email) email = lowered;
-      } else if (!googleEmail) {
-        googleEmail = lowered;
-      }
+    if (!email && part.includes('@')) {
+      email = normalizeNcbEmail(part);
     } else if (
       !employeeCode &&
       (/^\d\.\d{4}\.[A-Za-z0-9]+$/.test(part) || /^[A-Za-z]\d{4,7}$/.test(part))

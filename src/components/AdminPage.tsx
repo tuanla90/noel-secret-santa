@@ -126,7 +126,6 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
 
   // Guest add & bulk import state
   const [singleName, setSingleName] = useState('');
-  const [singleGoogleEmail, setSingleGoogleEmail] = useState('');
   const [singleEmail, setSingleEmail] = useState('');
   const [singleNickname, setSingleNickname] = useState('');
   const [bulkText, setBulkText] = useState('');
@@ -136,7 +135,6 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
   // Edit guest modal
   const [editingGuest, setEditingGuest] = useState<AdminGuestRow | null>(null);
   const [editName, setEditName] = useState('');
-  const [editGoogleEmail, setEditGoogleEmail] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [editNickname, setEditNickname] = useState('');
 
@@ -309,11 +307,9 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
       await api.addSingleGuest({
         name: singleName.trim(),
         nickname: singleNickname.trim(),
-        googleEmail: singleGoogleEmail.trim(),
         email: singleEmail.trim(),
       });
       setSingleName('');
-      setSingleGoogleEmail('');
       setSingleEmail('');
       setSingleNickname('');
       await loadDashboard();
@@ -364,7 +360,6 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
     try {
       await api.updateGuestAdmin(editingGuest.id, {
         name: editName.trim(),
-        googleEmail: editGoogleEmail.trim(),
         email: editEmail.trim(),
         nickname: editNickname.trim(),
       });
@@ -774,48 +769,32 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                     />
                   </div>
                   <div className="field">
-                    <label className="field-label" htmlFor="admin-add-google-email">
-                      Gmail đăng nhập (tùy chọn — để trống cho tự liên kết lần đầu)
+                    <label className="field-label" htmlFor="admin-add-email">
+                      Email đăng nhập Google (@ncb-bank.vn) *
                     </label>
                     <input
-                      id="admin-add-google-email"
+                      id="admin-add-email"
                       type="text"
                       className="input"
-                      placeholder="Ví dụ: tuanla90@gmail.com"
-                      value={singleGoogleEmail}
-                      onChange={(e) => setSingleGoogleEmail(e.target.value)}
+                      placeholder="Ví dụ: tuanla2@ncb-bank.vn"
+                      value={singleEmail}
+                      onChange={(e) => setSingleEmail(e.target.value)}
                       maxLength={120}
                     />
                   </div>
-                  <div className="form-row-2">
-                    <div className="field">
-                      <label className="field-label" htmlFor="admin-add-email">
-                        Email nội bộ (tùy chọn)
-                      </label>
-                      <input
-                        id="admin-add-email"
-                        type="text"
-                        className="input"
-                        placeholder="tuanla2@ncb-bank.vn"
-                        value={singleEmail}
-                        onChange={(e) => setSingleEmail(e.target.value)}
-                        maxLength={120}
-                      />
-                    </div>
-                    <div className="field">
-                      <label className="field-label" htmlFor="admin-add-nickname">
-                        Biệt danh (tùy chọn)
-                      </label>
-                      <input
-                        id="admin-add-nickname"
-                        type="text"
-                        className="input"
-                        placeholder="Ví dụ: Thảo Bơ"
-                        value={singleNickname}
-                        onChange={(e) => setSingleNickname(e.target.value)}
-                        maxLength={60}
-                      />
-                    </div>
+                  <div className="field">
+                    <label className="field-label" htmlFor="admin-add-nickname">
+                      Biệt danh (tùy chọn)
+                    </label>
+                    <input
+                      id="admin-add-nickname"
+                      type="text"
+                      className="input"
+                      placeholder="Ví dụ: Thảo Bơ"
+                      value={singleNickname}
+                      onChange={(e) => setSingleNickname(e.target.value)}
+                      maxLength={60}
+                    />
                   </div>
                   <button
                     type="submit"
@@ -838,13 +817,13 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                 >
                   <div className="field">
                     <label className="field-label" htmlFor="admin-bulk-textarea">
-                      Mỗi dòng 1 người (Họ tên hoặc Họ tên | email@gmail.com, hỗ trợ copy từ Excel)
+                      Mỗi dòng 1 người (Họ tên hoặc Họ tên | email@ncb-bank.vn, hỗ trợ copy từ Excel)
                     </label>
                     <textarea
                       id="admin-bulk-textarea"
                       className="textarea"
                       placeholder={
-                        'Lê Anh Tuấn | tuanla90@gmail.com\nNguyễn Hoài Nam | namnh@gmail.com'
+                        'Lê Anh Tuấn | tuanla2@ncb-bank.vn\nBùi Nhật Dương | duongbn@ncb-bank.vn'
                       }
                       value={bulkText}
                       onChange={(e) => setBulkText(e.target.value)}
@@ -904,7 +883,7 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                   <thead>
                     <tr>
                       <th>Khách mời</th>
-                      <th>Tài khoản Google (Gmail)</th>
+                      <th>Email đăng nhập (@ncb-bank.vn)</th>
                       <th>RSVP</th>
                       <th>Wishlist</th>
                       <th>Secret Santa</th>
@@ -921,29 +900,28 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                           {g.nickname && (
                             <div className="field-hint">{g.nickname}</div>
                           )}
-                          {g.email && (
-                            <div className="field-hint" style={{ fontSize: '0.78rem' }}>
-                              {g.email}
-                            </div>
-                          )}
                         </td>
                         <td>
-                          {g.googleEmail ? (
-                            <div>
-                              <span className="badge badge-success">
-                                {g.googleEmail}
-                              </span>
-                              {g.googleName && (
-                                <div className="field-hint" style={{ marginTop: '2px' }}>
-                                  Google: {g.googleName}
-                                </div>
-                              )}
+                          {g.email ? (
+                            <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+                              {g.email}
                             </div>
                           ) : (
-                            <span className="badge badge-neutral">
-                              Chưa liên kết Gmail
+                            <span className="badge badge-danger">
+                              Chưa có email
                             </span>
                           )}
+                          <div style={{ marginTop: '3px' }}>
+                            {g.isGoogleLinked ? (
+                              <span className="badge badge-success">
+                                Đã đăng nhập Google
+                              </span>
+                            ) : (
+                              <span className="badge badge-neutral">
+                                Chưa đăng nhập
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td>{RSVP_LABEL[g.rsvpStatus] || 'Chưa xác nhận'}</td>
                         <td>
@@ -989,7 +967,6 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                               onClick={() => {
                                 setEditingGuest(g);
                                 setEditName(g.name);
-                                setEditGoogleEmail(g.googleEmail || '');
                                 setEditEmail(g.email || '');
                                 setEditNickname(g.nickname);
                               }}
@@ -2178,21 +2155,8 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                 />
               </div>
               <div className="field">
-                <label className="field-label" htmlFor="edit-guest-google-email">
-                  Gmail đăng nhập Google (ví dụ: abc@gmail.com)
-                </label>
-                <input
-                  id="edit-guest-google-email"
-                  type="text"
-                  className="input"
-                  placeholder="tuanla90@gmail.com"
-                  value={editGoogleEmail}
-                  onChange={(e) => setEditGoogleEmail(e.target.value)}
-                />
-              </div>
-              <div className="field">
                 <label className="field-label" htmlFor="edit-guest-email">
-                  Email nội bộ (@ncb-bank.vn)
+                  Email đăng nhập Google (@ncb-bank.vn) *
                 </label>
                 <input
                   id="edit-guest-email"
