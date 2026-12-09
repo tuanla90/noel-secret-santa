@@ -13,6 +13,7 @@ import {
 import {
   clearGamificationTables,
   getAllEventPhases,
+  updateEventPhase,
 } from './gamificationDb.js';
 import {
   findDirectoryEntryByName,
@@ -758,6 +759,10 @@ export function registerAdminCoreRoutes({
 
   app.post('/api/admin/reset-all-picks', requireAdmin, (_req, res) => {
     clearGamificationTables(db, { keepPointsAndPhases: true });
+    updateEventPhase(db, 'auction', {
+      status: 'closed',
+      configPatch: { resolved: false, fallbackOpen: false },
+    });
     db.exec(
       'DELETE FROM cabinet_declarations; DELETE FROM secret_hints; DELETE FROM assignments;'
     );

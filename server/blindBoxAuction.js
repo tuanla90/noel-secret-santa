@@ -135,9 +135,9 @@ function getOrCreateBlindBoxState(db, giverId) {
 export function getBlindBoxArenaPayload(db, cryptoCtx, giverId) {
   const phases = getAllEventPhases(db);
   const blindBoxOpen = phases.blind_box?.status === 'open';
-  const auctionOpen = phases.auction?.status === 'open';
-  const auctionResolved = Boolean(phases.auction?.config?.resolved);
-  const fallbackOpen = Boolean(phases.auction?.config?.fallbackOpen);
+  const auctionOpen = !blindBoxOpen && phases.auction?.status === 'open';
+  const auctionResolved = !blindBoxOpen && Boolean(phases.auction?.config?.resolved);
+  const fallbackOpen = !blindBoxOpen && Boolean(phases.auction?.config?.fallbackOpen);
 
   const activeGuests = db
     .prepare('SELECT * FROM guests WHERE active = 1 ORDER BY id ASC')
@@ -252,7 +252,12 @@ export function getBlindBoxArenaPayload(db, cryptoCtx, giverId) {
       maxRerolls: 2,
       nextRerollCost,
       previewCandidate: previewSlot
-        ? { ...previewSlot.profile, slotIndex: previewSlot.slotIndex }
+        ? {
+            ...previewSlot.profile,
+            slotIndex: previewSlot.slotIndex,
+            contenderCount:
+              interestedCountMap.get(Number(previewSlot.profile.id)) || 1,
+          }
         : null,
       lockedCandidate: lockedSlot
         ? {
@@ -277,10 +282,12 @@ export function getBlindBoxArenaPayload(db, cryptoCtx, giverId) {
  */
 export function purchaseTagFilterForBlindBox(db, cryptoCtx, giverId, rawTag) {
   const phases = getAllEventPhases(db);
-  if (phases.blind_box?.status !== 'open') {
+  const blindBoxOpen = phases.blind_box?.status === 'open';
+  const fallbackOpen = !blindBoxOpen && Boolean(phases.auction?.config?.fallbackOpen);
+  if (!blindBoxOpen && !fallbackOpen) {
     throw new SecretSantaError(
       403,
-      'Sàn Túi Mù hiện chưa mở hoặc đã khép lại.'
+      'Vòng Quay Secret Santa hiện chưa mở hoặc đã khép lại.'
     );
   }
   const tag = String(rawTag || '').trim();
@@ -292,7 +299,7 @@ export function purchaseTagFilterForBlindBox(db, cryptoCtx, giverId, rawTag) {
   if (state.locked_target_id) {
     throw new SecretSantaError(
       409,
-      'Bạn đã chốt đăng ký mục tiêu Túi Mù rồi nên không cần mua thêm bộ lọc.'
+      'Bạn đã chốt đăng ký mục tiêu rồi nên không cần mua thêm bộ lọc.'
     );
   }
 
@@ -308,12 +315,20 @@ export function purchaseTagFilterForBlindBox(db, cryptoCtx, giverId, rawTag) {
   const settledIds = new Set(
     listAllDecryptedAssignments(db, cryptoCtx).map((a) => a.recipientId)
   );
+  const fallbackEligibleSet = fallbackOpen
+    ? new Set(
+        computeEligibleRecipients(db, cryptoCtx, giverId).eligible.map((g) =>
+          Number(g.id)
+        )
+      )
+    : null;
   const shuffled = computeShuffledBoxesForGiver(activeGuests, giverId);
-  const matchedCount = shuffled.filter(
-    (s) =>
-      !settledIds.has(Number(s.profile.id)) &&
-      s.profile.hobbiesTags.includes(tag)
-  ).length;
+  const matchedCount = shuffled.filter((s) => {
+    const rid = Number(s.profile.id);
+    if (settledIds.has(rid)) return false;
+    if (fallbackEligibleSet && !fallbackEligibleSet.has(rid)) return false;
+    return s.profile.hobbiesTags.includes(tag);
+  }).length;
 
   if (matchedCount === 0) {
     return { charged: 0, matchedCount: 0, alreadyOwned: false };
@@ -357,7 +372,9 @@ export function openOrRerollBlindBox(
   { slotIndex, isReroll = false, activeFilterTags = [] }
 ) {
   const phases = getAllEventPhases(db);
-  if (phases.blind_box?.status !== 'open') {
+  const blindBoxOpen = phases.blind_box?.status === 'open';
+  const fallbackOpen = !blindBoxOpen && Boolean(phases.auction?.config?.fallbackOpen);
+  if (!blindBoxOpen && !fallbackOpen) {
     throw new SecretSantaError(
       403,
       'Vòng Quay Secret Santa hiện chưa được BTC mở hoặc đã khép lại.'
@@ -390,10 +407,20 @@ export function openOrRerollBlindBox(
     throw new SecretSantaError(409, 'Bạn đã có người nhận chính thức rồi.');
   }
   const settledIds = new Set(assignments.map((a) => a.recipientId));
+  const fallbackEligibleSet = fallbackOpen
+    ? new Set(
+        computeEligibleRecipients(db, cryptoCtx, giverId).eligible.map((g) =>
+          Number(g.id)
+        )
+      )
+    : null;
   const shuffled = computeShuffledBoxesForGiver(activeGuests, giverId);
-  let availableSlots = shuffled.filter(
-    (s) => !settledIds.has(Number(s.profile.id))
-  );
+  let availableSlots = shuffled.filter((s) => {
+    const rid = Number(s.profile.id);
+    if (settledIds.has(rid)) return false;
+    if (fallbackEligibleSet && !fallbackEligibleSet.has(rid)) return false;
+    return true;
+  });
 
   if (requestedTags.length > 0) {
     availableSlots = availableSlots.filter((s) =>
@@ -855,7 +882,7 @@ export function claimFallbackBlindBox(db, cryptoCtx, giverId, slotIndex) {
   const now = new Date().toISOString();
   getOrCreateBlindBoxState(db, giverId);
   db.prepare(
-    "UPDATE blind_box_states SET auction_outcome = 'fallback_picked', locked_target_id = ?, updated_at = ? WHERE giver_id = ?"
+    "UPDATE blind_box_states SET auction_outcome = 'fallback_picked', preview_recipient_id = NULL, locked_target_id = ?, updated_at = ? WHERE giver_id = ?"
   ).run(Number(slot.profile.id), now, giverId);
 
   awardMissionPoints(db, {

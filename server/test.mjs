@@ -300,14 +300,21 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Blind Box + Ta
     2
   );
 
-  // Loser Client 0 picks a fallback 1-1 box immediately
-  const freeSlot0 = me0After.data.events.arena.boxes.find(
-    (b) => b.canPickInFallback
+  // Loser Client 0 spins Lucky Wheel in Fallback mode -> MUST preview first (NOT auto-assign!) before accepting!
+  const fbSpin0 = await clients[0].client.request(
+    'POST',
+    '/api/events/blind-box/open',
+    { isReroll: false }
   );
+  assert.equal(fbSpin0.status, 200);
+  assert.equal(fbSpin0.data.assignment, null);
+  const previewedFbSlot = fbSpin0.data.events.arena.myState.previewCandidate;
+  assert.ok(previewedFbSlot);
+
   const fbRes = await clients[0].client.request(
     'POST',
     '/api/events/blind-box/fallback-claim',
-    { slotIndex: freeSlot0.slotIndex }
+    { slotIndex: previewedFbSlot.slotIndex }
   );
   assert.equal(fbRes.status, 200);
   assert.ok(fbRes.data.assignment.giftCode);

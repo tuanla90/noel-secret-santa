@@ -18,6 +18,7 @@ import type {
   WalletSummary,
 } from '../types';
 import { LuckyWheelGraphic, playWheelWinChime } from './LuckyWheelGraphic';
+import { SpinResultModal } from './SpinResultModal';
 
 /**
  * Thuộc tính đầu vào cho Vòng Quay May Mắn Lọc Sở Thích & Đấu Giá Kín.
@@ -50,6 +51,13 @@ export function BlindBoxArena({
   const [spinning, setSpinning] = useState(false);
   const spinBaseRef = useRef(0);
 
+  const [resultModalOpen, setResultModalOpen] = useState<boolean>(() =>
+    Boolean(
+      arena.myState.previewCandidate && !arena.myState.lockedCandidate
+    )
+  );
+  const [modalError, setModalError] = useState<string | null>(null);
+
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
@@ -80,11 +88,12 @@ export function BlindBoxArena({
 
   // Tập ứng viên nằm trong Vòng Quay May Mắn (khi bật lọc Tag sẽ giảm số người trong vòng quay!)
   const wheelSlices = useMemo(() => {
-    if (arena.fallbackOpen) {
-      return arena.boxes.filter((b) => b.canPickInFallback);
-    }
     return arena.boxes.filter((b) => {
-      if (b.settled) return false;
+      if (arena.fallbackOpen) {
+        if (!b.canPickInFallback) return false;
+      } else if (b.settled) {
+        return false;
+      }
       if (effectiveActiveTags.length === 0) return true;
       return effectiveActiveTags.every((tag) => b.hobbiesTags.includes(tag));
     });
@@ -163,6 +172,8 @@ export function BlindBoxArena({
     if (busy || spinning || wheelSlices.length === 0) return;
     setBusy(true);
     setFeedback(null);
+    setModalError(null);
+    setResultModalOpen(false);
     try {
       const res = await api.openOrRerollBlindBox({
         isReroll,
@@ -174,60 +185,45 @@ export function BlindBoxArena({
 
       await animateWheelToSlot(wonSlot);
       await onMeUpdated(res);
-      setFeedback({
-        type: 'success',
-        text: isReroll
-          ? `Vòng Quay đã dừng tại Hồ sơ #${String(wonSlot).padStart(2, '0')}! Xem hồ sơ vừa bật mí bên dưới nhé.`
-          : `Chúc mừng! Vòng Quay đã dừng tại Hồ sơ #${String(wonSlot).padStart(2, '0')}. Bạn có thể bấm Chốt hoặc dùng Xu Quay Lại!`,
-      });
+      setResultModalOpen(true);
     } catch (err) {
       setSpinning(false);
-      setFeedback({
-        type: 'error',
-        text: err instanceof ApiError ? err.message : 'Không thể quay lúc này.',
-      });
+      const msg =
+        err instanceof ApiError ? err.message : 'Không thể quay lúc này.';
+      if (isReroll && preview) {
+        setModalError(msg);
+        setResultModalOpen(true);
+      } else {
+        setFeedback({ type: 'error', text: msg });
+      }
     } finally {
       setBusy(false);
     }
   };
 
-  const handleSpinFallbackWheel = async () => {
-    if (busy || spinning || wheelSlices.length === 0) return;
+  const handleAcceptTarget = async () => {
+    if (busy || spinning || !preview) return;
     setBusy(true);
     setFeedback(null);
-    const chosen =
-      wheelSlices[Math.floor(Math.random() * wheelSlices.length)];
+    setModalError(null);
     try {
-      await animateWheelToSlot(chosen.slotIndex);
-      const res = await api.claimFallbackBlindBox(chosen.slotIndex);
-      await onMeUpdated(res);
+      if (arena.fallbackOpen) {
+        const res = await api.claimFallbackBlindBox(preview.slotIndex);
+        setResultModalOpen(false);
+        await onMeUpdated(res);
+      } else {
+        const res = await api.lockBlindBoxTarget();
+        setResultModalOpen(false);
+        await onMeUpdated(res);
+        setFeedback({
+          type: 'success',
+          text: 'Đã chấp nhận và chốt mục tiêu (+50 Điểm & +50 Xu)! Chờ BTC mở phiên kết sổ / đấu giá.',
+        });
+      }
     } catch (err) {
-      setSpinning(false);
-      setFeedback({
-        type: 'error',
-        text: err instanceof ApiError ? err.message : 'Không thể quay chọn bù.',
-      });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleLockTarget = async () => {
-    if (busy || spinning) return;
-    setBusy(true);
-    setFeedback(null);
-    try {
-      const res = await api.lockBlindBoxTarget();
-      await onMeUpdated(res);
-      setFeedback({
-        type: 'success',
-        text: 'Đã chốt đăng ký mục tiêu (+50 Điểm & +50 Xu)! Chờ BTC mở phiên kết sổ / đấu giá.',
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        text: err instanceof ApiError ? err.message : 'Không thể chốt mục tiêu.',
-      });
+      const msg =
+        err instanceof ApiError ? err.message : 'Không thể chốt mục tiêu.';
+      setModalError(msg);
     } finally {
       setBusy(false);
     }
@@ -356,7 +352,7 @@ export function BlindBoxArena({
       )}
 
       {/* --- KHU VỰC 1: BỘ LỌC SỞ THÍCH THU NHỎ VÒNG QUAY --- */}
-      {arena.blindBoxOpen && !locked && (
+      {(arena.blindBoxOpen || arena.fallbackOpen) && !locked && (
         <div
           className="guest-selector-card"
           style={{ marginBottom: '20px', padding: '18px 20px' }}
@@ -483,22 +479,7 @@ export function BlindBoxArena({
               />
 
               <div style={{ marginTop: '18px' }}>
-                {arena.fallbackOpen ? (
-                  <button
-                    type="button"
-                    id="spin-fallback-wheel-btn"
-                    className="btn btn-primary btn-lg"
-                    disabled={busy || spinning || wheelSlices.length === 0}
-                    onClick={handleSpinFallbackWheel}
-                  >
-                    <Shuffle size={18} />
-                    <span>
-                      {spinning
-                        ? 'Vòng Quay đang xoay...'
-                        : `Quay Chọn Bù 1-1 (${wheelSlices.length} hồ sơ còn trống)`}
-                    </span>
-                  </button>
-                ) : locked ? (
+                {locked ? (
                   <span className="badge badge-success" style={{ fontSize: '0.92rem', padding: '8px 14px' }}>
                     <CheckCircle2 size={15} />
                     <span>Bạn đã chốt mục tiêu cho phiên này!</span>
@@ -515,11 +496,28 @@ export function BlindBoxArena({
                     <span>
                       {spinning
                         ? 'Vòng Quay đang xoay...'
-                        : `QUAY VÒNG QUAY MAY MẮN (${wheelSlices.length} người)`}
+                        : arena.fallbackOpen
+                          ? `QUAY VÒNG QUAY CHỌN BÙ (${wheelSlices.length} người)`
+                          : `QUAY VÒNG QUAY MAY MẮN (${wheelSlices.length} người)`}
                     </span>
                   </button>
                 ) : (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', justifyContent: 'center' }}>
+                    <button
+                      type="button"
+                      id="reopen-spin-result-modal-btn"
+                      className="btn btn-primary"
+                      disabled={busy || spinning}
+                      onClick={() => {
+                        setModalError(null);
+                        setResultModalOpen(true);
+                      }}
+                    >
+                      <Sparkles size={16} />
+                      <span>
+                        Mở Popup Kết Quả ({preview.name}) — Chọn Reroll hoặc Chấp nhận
+                      </span>
+                    </button>
                     {myState.nextRerollCost !== null && (
                       <button
                         type="button"
@@ -543,10 +541,10 @@ export function BlindBoxArena({
                       id="confirm-wheel-target-btn"
                       className="btn btn-forest"
                       disabled={busy || spinning}
-                      onClick={handleLockTarget}
+                      onClick={handleAcceptTarget}
                     >
                       <CheckCircle2 size={16} />
-                      <span>Chốt Người Nhận Này (+50 Điểm &amp; +50 Xu)</span>
+                      <span>Chấp Nhận (+50 Điểm &amp; +50 Xu)</span>
                     </button>
                   </div>
                 )}
@@ -824,6 +822,21 @@ export function BlindBoxArena({
           })}
         </div>
       </div>
+      <SpinResultModal
+        open={resultModalOpen && Boolean(preview) && !locked && !spinning}
+        candidate={preview}
+        isFallbackMode={arena.fallbackOpen}
+        coinsBalance={wallet.coinsBalance}
+        rerollCount={myState.rerollCount}
+        maxRerolls={myState.maxRerolls}
+        nextRerollCost={myState.nextRerollCost}
+        canRerollPool={wheelSlices.length > 1}
+        busy={busy}
+        errorText={modalError}
+        onAccept={handleAcceptTarget}
+        onReroll={() => handleSpinWheel(true)}
+        onMinimize={() => setResultModalOpen(false)}
+      />
     </div>
   );
 }
