@@ -74,16 +74,23 @@ export function EventRulesPage({
   }
 
   if (isWheelOpen) {
+    const rawDpCost = phases.blind_box?.config?.directPickCost;
+    const directPickCost =
+      rawDpCost !== undefined && Number.isFinite(Number(rawDpCost))
+        ? Math.max(0, Math.trunc(Number(rawDpCost)))
+        : 120;
+
     visibleRules.push({
       key: 'blind_box',
       badge: 'Đang mở',
-      title: 'Vòng Quay May Mắn & Lọc Sở Thích Chọn Secret Santa',
+      title: 'Vòng Quay May Mắn, Lọc Sở Thích & Mua Chỉ Định Secret Santa',
       rewardSummary: '+50 Điểm & +50 Xu khi khóa người nhận',
       icon: <Shuffle size={20} style={{ color: 'var(--burgundy)' }} />,
       bullets: [
         'Người chơi được xem trước danh sách sở thích và gu cá nhân (ẩn tên) của toàn bộ đồng nghiệp. Hồ sơ nào đã có người chọn sẽ hiện trạng thái Khóa (Disabled), không biến mất khỏi bảng.',
         'Dùng 30 Xu / Tag để mở khóa và bật bộ lọc sở thích nhằm thu gọn trực tiếp số người nằm trong Vòng Quay May Mắn (nếu không có hồ sơ trống nào khớp Tag, hệ thống không trừ Xu).',
         'Bấm Quay Vòng Quay May Mắn (lượt đầu miễn phí 0 Xu): Khi kim dừng sẽ bật Popup thông báo kết quả để bạn tự quyết định Quay Lại (lần 1: -50 Xu, lần 2: -80 Xu, tối đa 2 lần) hoặc bấm Chấp Nhận & Khóa Luôn.',
+        `Đặc quyền Mua Chỉ Định Trực Tiếp (-${directPickCost} Xu): Người chơi đủ Xu có thể bỏ qua Vòng Quay để chọn đích danh đồng nghiệp hoặc khóa thẳng 1 thẻ Hồ sơ sở thích còn trống (không bị trừ Điểm Xếp Hạng!).`,
         'Chọn xong là khóa cứng 1-1 ngay lập tức (+50 Điểm & +50 Xu) — đồng nghiệp khác sẽ không thể quay trúng hay chọn lại người đó nữa.',
       ],
     });

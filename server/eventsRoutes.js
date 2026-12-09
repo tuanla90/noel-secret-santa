@@ -8,6 +8,7 @@ import {
   spendCoins,
 } from './pointsEngine.js';
 import {
+  directPickBlindBoxTarget,
   getBlindBoxArenaPayload,
   lockCurrentBlindBoxTarget,
   openOrRerollBlindBox,
@@ -304,6 +305,18 @@ export function registerGamificationRoutes({
   app.post('/api/events/blind-box/lock', requireGuest, (req, res) => {
     try {
       lockCurrentBlindBoxTarget(db, cryptoCtx, req.guest.id);
+      return res.json(refreshGuestPayload(req.guest.id));
+    } catch (err) {
+      return handleDomainError(err, res);
+    }
+  });
+
+  app.post('/api/events/blind-box/direct-pick', requireGuest, (req, res) => {
+    try {
+      directPickBlindBoxTarget(db, cryptoCtx, req.guest.id, {
+        recipientId: req.body?.recipientId,
+        slotIndex: req.body?.slotIndex,
+      });
       return res.json(refreshGuestPayload(req.guest.id));
     } catch (err) {
       return handleDomainError(err, res);

@@ -135,6 +135,16 @@ export const api = {
     return apiFetch('/api/events/blind-box/lock', { method: 'POST' });
   },
 
+  directPickBlindBoxTarget(payload: {
+    recipientId?: number;
+    slotIndex?: number;
+  }): Promise<MePayload> {
+    return apiFetch('/api/events/blind-box/direct-pick', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   // --- Event Đặt Nước, Thiệp Thông Điệp, Quẻ Bói & Đoán Santa ---
   submitDrinkOrder(payload: {
     drinkName: string;

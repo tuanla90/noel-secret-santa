@@ -8,13 +8,17 @@ import {
   Shuffle,
   Sparkles,
   Tag,
+  UserCheck,
 } from 'lucide-react';
 import { api, ApiError } from '../api';
 import type {
   BlindBoxArenaPayload,
+  BlindBoxSlotItem,
+  EligiblePool,
   MePayload,
   WalletSummary,
 } from '../types';
+import { DirectPickModal } from './DirectPickModal';
 import { LuckyWheelGraphic, playWheelWinChime } from './LuckyWheelGraphic';
 import { SpinResultModal } from './SpinResultModal';
 
@@ -23,17 +27,19 @@ import { SpinResultModal } from './SpinResultModal';
  */
 export interface BlindBoxArenaProps {
   arena: BlindBoxArenaPayload;
+  pool: EligiblePool | null;
   wallet: WalletSummary;
   hobbyOptions: string[];
   onMeUpdated: (payload: MePayload) => Promise<void>;
 }
 
 /**
- * Màn hình Xem Danh Sách Sở Thích + Lọc Thu Nhỏ Vòng Quay + Quay Vòng Quay May Mắn.
- * Khi người chơi bấm Chấp Nhận trên Popup, hồ sơ người nhận được khóa cứng ngay lập tức (người khác không chọn được nữa).
+ * Màn hình Xem Danh Sách Sở Thích + Lọc Thu Nhỏ Vòng Quay + Quay Vòng Quay May Mắn + Mua Chỉ Định Trực Tiếp.
+ * Khi người chơi bấm Chấp Nhận hoặc Mua Chỉ Định, hồ sơ người nhận được khóa cứng ngay lập tức (người khác không chọn được nữa).
  */
 export function BlindBoxArena({
   arena,
+  pool,
   wallet,
   hobbyOptions,
   onMeUpdated,
@@ -51,6 +57,12 @@ export function BlindBoxArena({
     Boolean(arena.myState.previewCandidate)
   );
   const [modalError, setModalError] = useState<string | null>(null);
+
+  const [directPickOpen, setDirectPickOpen] = useState(false);
+  const [directPickSlot, setDirectPickSlot] = useState<BlindBoxSlotItem | null>(
+    null
+  );
+  const [directPickError, setDirectPickError] = useState<string | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -218,6 +230,38 @@ export function BlindBoxArena({
     }
   };
 
+  const handleConfirmDirectPick = async (payload: {
+    recipientId?: number;
+    slotIndex?: number;
+  }) => {
+    if (busy || spinning) return;
+    setBusy(true);
+    setFeedback(null);
+    setDirectPickError(null);
+    try {
+      const res = await api.directPickBlindBoxTarget(payload);
+      setDirectPickOpen(false);
+      setDirectPickSlot(null);
+      await onMeUpdated(res);
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : 'Không thể thực hiện Mua Chỉ Định lúc này.';
+      setDirectPickError(msg);
+      if (err instanceof ApiError && err.status === 409) {
+        try {
+          const fresh = await api.getMe();
+          await onMeUpdated(fresh);
+        } catch {
+          // ignore
+        }
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!arena.blindBoxOpen) {
     return (
       <div className="alert alert-warn" id="blind-box-closed-banner">
@@ -368,7 +412,7 @@ export function BlindBoxArena({
               highlightedSlotIndex={preview?.slotIndex || null}
             />
 
-            <div style={{ marginTop: '18px' }}>
+            <div style={{ marginTop: '18px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
               {!preview ? (
                 <button
                   type="button"
@@ -431,6 +475,23 @@ export function BlindBoxArena({
                   </button>
                 </div>
               )}
+
+              <button
+                type="button"
+                id="open-direct-pick-modal-btn"
+                className="btn btn-outline btn-sm"
+                disabled={busy || spinning || totalEligibleCount === 0}
+                onClick={() => {
+                  setDirectPickSlot(null);
+                  setDirectPickError(null);
+                  setDirectPickOpen(true);
+                }}
+              >
+                <UserCheck size={15} />
+                <span>
+                  Mua Chỉ Định Trực Tiếp Theo Tên (-{arena.directPickCost} Xu)
+                </span>
+              </button>
             </div>
           </div>
 
@@ -541,6 +602,9 @@ export function BlindBoxArena({
                   </li>
                   <li>
                     Bấm <strong>QUAY VÒNG QUAY MAY MẮN</strong>: Popup kết quả sẽ hiện lên để bạn chọn <strong>Quay Lại bằng Xu</strong> (tối đa 2 lần) hoặc <strong>Chấp Nhận &amp; Khóa Luôn</strong> (người khác sẽ không chọn được người đó nữa!).
+                  </li>
+                  <li>
+                    Đặc biệt: Có thể dùng <strong>{arena.directPickCost} Xu</strong> bấm <strong>Mua Chỉ Định Trực Tiếp</strong> để chọn đích danh đồng nghiệp hoặc chốt thẳng 1 thẻ Hồ sơ sở thích mà không cần quay!
                   </li>
                 </ol>
               </div>
@@ -668,16 +732,64 @@ export function BlindBoxArena({
                   )}
                 </div>
 
-                <div className="field-hint" style={{ marginTop: '8px', fontSize: '0.78rem' }}>
-                  {box.wishlistCount > 0
-                    ? `Có ${box.wishlistCount} món gợi ý trong Wishlist`
-                    : 'Chưa ghi món cụ thể trong Wishlist'}
+                <div
+                  style={{
+                    marginTop: '10px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '6px',
+                  }}
+                >
+                  <span className="field-hint" style={{ fontSize: '0.78rem' }}>
+                    {box.wishlistCount > 0
+                      ? `Có ${box.wishlistCount} món gợi ý Wishlist`
+                      : 'Chưa ghi món cụ thể Wishlist'}
+                  </span>
+
+                  {!isDisabled && (
+                    <button
+                      type="button"
+                      id={`direct-pick-slot-btn-${box.slotIndex}`}
+                      className="btn btn-outline btn-sm"
+                      style={{ padding: '4px 9px', fontSize: '0.76rem' }}
+                      disabled={busy || spinning}
+                      onClick={() => {
+                        setDirectPickSlot(box);
+                        setDirectPickError(null);
+                        setDirectPickOpen(true);
+                      }}
+                    >
+                      <span>Chỉ định (-{arena.directPickCost} Xu)</span>
+                    </button>
+                  )}
                 </div>
               </div>
             );
           })}
         </div>
       </div>
+
+      <DirectPickModal
+        open={directPickOpen}
+        candidates={pool?.candidates || []}
+        preselectedSlot={directPickSlot}
+        directPickCost={arena.directPickCost}
+        coinsBalance={wallet.coinsBalance}
+        busy={busy}
+        errorText={directPickError}
+        onConfirmByRecipientId={(recipientId) =>
+          void handleConfirmDirectPick({ recipientId })
+        }
+        onConfirmBySlotIndex={(slotIndex) =>
+          void handleConfirmDirectPick({ slotIndex })
+        }
+        onClose={() => {
+          setDirectPickOpen(false);
+          setDirectPickSlot(null);
+        }}
+      />
 
       <SpinResultModal
         open={resultModalOpen && Boolean(preview) && !spinning}

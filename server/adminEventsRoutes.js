@@ -51,6 +51,17 @@ export function registerAdminEventsRoutes({
         .filter(Boolean)
         .slice(0, 50);
       patch.configPatch = { shopName, menuItems };
+    } else if (phaseKey === 'blind_box' && b.config) {
+      if (
+        b.config.directPickCost !== undefined &&
+        Number.isFinite(Number(b.config.directPickCost))
+      ) {
+        const directPickCost = Math.max(
+          0,
+          Math.min(1000, Math.trunc(Number(b.config.directPickCost)))
+        );
+        patch.configPatch = { directPickCost };
+      }
     } else if (phaseKey === 'leaderboard' && b.config) {
       const nextFrozen = Boolean(b.config.frozen);
       if (nextFrozen) {

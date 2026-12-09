@@ -11,8 +11,21 @@ import {
   SecretSantaError,
   claimRecipient,
   computeEligibleRecipients,
+  getAssignmentForGiver,
   listAllDecryptedAssignments,
 } from './secretSanta.js';
+
+/**
+ * Lấy mức Xu của tùy chọn Mua Chỉ Định Trực Tiếp (ưu tiên cấu hình BTC trong event_phases, mặc định 120 Xu).
+ * @param {Record<string, { config?: Record<string, unknown> }>} phases Bản đồ cấu hình sự kiện
+ */
+export function getDirectPickCost(phases) {
+  const raw = phases?.blind_box?.config?.directPickCost;
+  if (raw !== undefined && raw !== null && Number.isFinite(Number(raw))) {
+    return Math.max(0, Math.min(1000, Math.trunc(Number(raw))));
+  }
+  return POINT_RULES.COST_DIRECT_PICK;
+}
 
 function safeParseArray(raw) {
   if (!raw) return [];
@@ -213,6 +226,7 @@ export function getBlindBoxArenaPayload(db, cryptoCtx, giverId) {
     blindBoxOpen,
     hasFinalAssignment,
     filterTagCost: POINT_RULES.COST_FILTER_TAG,
+    directPickCost: getDirectPickCost(phases),
     boxes,
     myState: {
       purchasedTags,
@@ -530,6 +544,119 @@ export function lockCurrentBlindBoxTarget(db, cryptoCtx, giverId) {
   });
 
   return assignment;
+}
+
+/**
+ * Người chơi dùng Xu Mua Chỉ Định Trực Tiếp 1 người nhận (theo ID tên thật hoặc theo Hồ sơ #slotIndex):
+ * Trừ Xu chỉ định (không làm giảm Điểm Xếp Hạng), khóa cứng cặp 1-1 ngay lập tức và cộng thưởng chốt cặp (+50 Điểm & +50 Xu).
+ */
+export function directPickBlindBoxTarget(
+  db,
+  cryptoCtx,
+  giverId,
+  { recipientId, slotIndex }
+) {
+  const phases = getAllEventPhases(db);
+  if (phases.blind_box?.status !== 'open') {
+    throw new SecretSantaError(
+      403,
+      'Vòng Quay & Mua Chỉ Định Secret Santa hiện chưa được BTC mở hoặc đã khép lại.'
+    );
+  }
+
+  const directPickCost = getDirectPickCost(phases);
+  const activeGuests = db
+    .prepare('SELECT * FROM guests WHERE active = 1 ORDER BY id ASC')
+    .all()
+    .map((r) => ({ ...r }));
+
+  let targetId = null;
+  if (recipientId !== undefined && recipientId !== null && recipientId !== '') {
+    targetId = Number(recipientId);
+  } else if (slotIndex !== undefined && slotIndex !== null && slotIndex !== '') {
+    const shuffled = computeShuffledBoxesForGiver(activeGuests, giverId);
+    const slot = shuffled.find((s) => s.slotIndex === Number(slotIndex));
+    if (!slot) {
+      throw new SecretSantaError(400, 'Hồ sơ chỉ định không tồn tại.');
+    }
+    targetId = Number(slot.profile.id);
+  }
+
+  if (!Number.isInteger(targetId) || targetId <= 0) {
+    throw new SecretSantaError(
+      400,
+      'Vui lòng chọn một đồng nghiệp hoặc một hồ sơ hợp lệ để mua chỉ định.'
+    );
+  }
+  if (targetId === Number(giverId)) {
+    throw new SecretSantaError(400, 'Bạn không thể tự chọn chính mình.');
+  }
+
+  getOrCreateBlindBoxState(db, giverId);
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const giverHmac = cryptoCtx.blindIndex('giver', giverId);
+    const existingAssignment = db
+      .prepare('SELECT id FROM assignments WHERE giver_hmac = ?')
+      .get(giverHmac);
+    if (existingAssignment) {
+      throw new SecretSantaError(
+        409,
+        'Bạn đã khóa người nhận Secret Santa rồi. Mỗi người chỉ chọn 1 lần.'
+      );
+    }
+
+    const { eligible } = computeEligibleRecipients(db, cryptoCtx, giverId);
+    const chosen = eligible.find((g) => Number(g.id) === targetId);
+    if (!chosen) {
+      throw new SecretSantaError(
+        409,
+        'Đồng nghiệp này vừa được người khác khóa trước hoặc đang tạm khóa chống kẹt cặp cuối (Hệ thống KHÔNG trừ Xu của bạn!).'
+      );
+    }
+
+    if (directPickCost > 0) {
+      spendCoins(db, {
+        guestId: giverId,
+        eventKey: 'blind_box_direct_pick',
+        coinsCost: directPickCost,
+        reason: `Mua vé Chỉ Định Trực Tiếp người nhận Secret Santa (-${directPickCost} Xu)`,
+      });
+    }
+
+    createEncryptedPairingDirect(db, cryptoCtx, giverId, targetId, 'manual');
+
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE blind_box_states
+       SET preview_recipient_id = NULL,
+           locked_target_id = ?,
+           locked_at = ?,
+           auction_outcome = 'direct_picked',
+           updated_at = ?
+       WHERE giver_id = ?`
+    ).run(targetId, now, now, giverId);
+
+    awardMissionPoints(db, {
+      guestId: giverId,
+      eventKey: 'blind_box_lock',
+      xp: POINT_RULES.BLIND_BOX_LOCK.xp,
+      coins: POINT_RULES.BLIND_BOX_LOCK.coins,
+      reason: 'Hoàn thành chốt người nhận Secret Santa',
+      dedupeKey: `blind_box_lock:${giverId}`,
+    });
+
+    db.exec('COMMIT');
+    return getAssignmentForGiver(db, cryptoCtx, giverId);
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
 }
 
 /**

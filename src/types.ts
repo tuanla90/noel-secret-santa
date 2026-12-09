@@ -246,6 +246,7 @@ export interface BlindBoxArenaPayload {
   blindBoxOpen: boolean;
   hasFinalAssignment: boolean;
   filterTagCost: number;
+  directPickCost: number;
   boxes: BlindBoxSlotItem[];
   myState: {
     purchasedTags: string[];

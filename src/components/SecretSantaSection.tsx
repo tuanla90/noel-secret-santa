@@ -244,6 +244,7 @@ export function SecretSantaSection({
                 ) : (
                   <BlindBoxArena
                     arena={me.events.arena}
+                    pool={me.pool}
                     wallet={me.wallet}
                     hobbyOptions={
                       me.hobbyOptions.length > 0 ? me.hobbyOptions : hobbyOptions

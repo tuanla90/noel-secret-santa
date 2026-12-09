@@ -311,10 +311,34 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + 
   assert.equal(lock1.data.assignment.recipient.id, targetOf1Id);
   assert.equal(lock1.data.wallet.xpTotal, 250);
 
-  // Admin auto-matches all remaining 37 stragglers so all 39 members have 1-1 pairings!
+  // Client 2 tests "Mua Chỉ Định Trực Tiếp" (-120 Xu):
+  // 1) Trying to direct-pick targetOf0Id (already locked!) MUST fail with 409 and charge 0 Xu!
+  const blockedDirect2 = await clients[2].client.request(
+    'POST',
+    '/api/events/blind-box/direct-pick',
+    { recipientId: targetOf0Id }
+  );
+  assert.equal(blockedDirect2.status, 409);
+  const me2Before = await clients[2].client.request('GET', '/api/me');
+  assert.equal(me2Before.data.wallet.coinsBalance, 200);
+
+  // 2) Picking an available colleague locks 1-1 immediately (-120 Xu + 50 XP/Xu completion reward -> 250 XP, 130 Xu)!
+  const freeCand2 = me2Before.data.pool.candidates.find((c) => c.canPick);
+  assert.ok(freeCand2);
+  const directOk2 = await clients[2].client.request(
+    'POST',
+    '/api/events/blind-box/direct-pick',
+    { recipientId: freeCand2.id }
+  );
+  assert.equal(directOk2.status, 200);
+  assert.equal(directOk2.data.assignment.recipient.id, freeCand2.id);
+  assert.equal(directOk2.data.wallet.xpTotal, 250);
+  assert.equal(directOk2.data.wallet.coinsBalance, 130);
+
+  // Admin auto-matches all remaining 36 stragglers so all 39 members have 1-1 pairings!
   const autoMatch = await admin.request('POST', '/api/admin/blind-box/auto-match');
   assert.equal(autoMatch.status, 200);
-  assert.equal(autoMatch.data.matchedCount, 37);
+  assert.equal(autoMatch.data.matchedCount, 36);
 
   // --- EVENT 3: Drink Order & Spoiler-Free CSV Export ---
   await admin.request('PUT', '/api/admin/phases/drink_order', {

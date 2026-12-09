@@ -45,13 +45,42 @@ export function AdminEventsCenter({
       : ''
   );
 
+  const rawDirectPickCost = phases.blind_box?.config?.directPickCost;
+  const [directPickCostInput, setDirectPickCostInput] = useState(
+    rawDirectPickCost !== undefined ? String(rawDirectPickCost) : '120'
+  );
+
   useEffect(() => {
     const cfg = phases.drink_order?.config || {};
     setShopName(String(cfg.shopName || ''));
     setMenuText(
       Array.isArray(cfg.menuItems) ? cfg.menuItems.map(String).join('\n') : ''
     );
-  }, [phases.drink_order]);
+    const dp = phases.blind_box?.config?.directPickCost;
+    setDirectPickCostInput(dp !== undefined ? String(dp) : '120');
+  }, [phases.drink_order, phases.blind_box]);
+
+  const handleSaveDirectPickCost = async () => {
+    const cost = Math.max(0, Math.min(1000, Math.trunc(Number(directPickCostInput) || 0)));
+    setBusyKey('direct_pick_cost');
+    try {
+      await api.updateAdminPhase('blind_box', {
+        config: { directPickCost: cost },
+      });
+      await onReload();
+      onFeedback(
+        'success',
+        `Đã cập nhật giá vé Mua Chỉ Định Trực Tiếp thành ${cost} Xu.`
+      );
+    } catch (err) {
+      onFeedback(
+        'error',
+        err instanceof ApiError ? err.message : 'Không thể lưu mức giá Mua Chỉ Định.'
+      );
+    } finally {
+      setBusyKey('');
+    }
+  };
 
   const togglePhase = async (phaseKey: EventPhaseKey, nextStatus: 'open' | 'closed') => {
     setBusyKey(phaseKey);
@@ -262,7 +291,7 @@ export function AdminEventsCenter({
               <div style={{ flex: 1, minWidth: '240px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   <strong>
-                    Event 2: Vòng Quay May Mắn + Lọc Sở Thích (-30 Xu) + Reroll (-50/-80 Xu)
+                    Event 2: Vòng Quay May Mắn + Lọc Sở Thích (-30 Xu) + Reroll (-50/-80 Xu) + Mua Chỉ Định
                   </strong>
                   <span
                     className={
@@ -278,8 +307,45 @@ export function AdminEventsCenter({
                   </span>
                 </div>
                 <p className="field-hint" style={{ marginTop: '4px' }}>
-                  Người chơi xem danh sách sở thích, dùng Xu lọc thu nhỏ Vòng Quay, bấm quay hiện Popup chọn Quay Lại hoặc Chấp Nhận. Chọn xong là khóa cứng luôn (+50 Điểm/Xu), người khác không chọn được nữa!
+                  Người chơi xem sở thích, lọc thu nhỏ Vòng Quay, bấm quay hiện Popup chọn Quay Lại hoặc Chấp Nhận, hoặc dùng Xu Mua Chỉ Định Trực Tiếp. Chọn xong là khóa cứng luôn (+50 Điểm/Xu), người khác không chọn được nữa!
                 </p>
+
+                <div
+                  style={{
+                    marginTop: '10px',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <label
+                    htmlFor="admin-direct-pick-cost-input"
+                    style={{ fontSize: '0.84rem', fontWeight: 700 }}
+                  >
+                    Giá vé Mua Chỉ Định (Xu):
+                  </label>
+                  <input
+                    id="admin-direct-pick-cost-input"
+                    type="number"
+                    min={0}
+                    max={1000}
+                    className="input"
+                    style={{ width: '95px', padding: '5px 10px' }}
+                    value={directPickCostInput}
+                    onChange={(e) => setDirectPickCostInput(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    id="admin-save-direct-pick-cost-btn"
+                    className="btn btn-outline btn-sm"
+                    disabled={busyKey === 'direct_pick_cost'}
+                    onClick={handleSaveDirectPickCost}
+                  >
+                    <Save size={13} />
+                    <span>Lưu giá Xu</span>
+                  </button>
+                </div>
               </div>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
