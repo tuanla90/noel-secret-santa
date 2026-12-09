@@ -455,4 +455,27 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + 
   const santaAfterCab = await clients[1].client.request('GET', '/api/me');
   assert.equal(santaAfterCab.data.wallet.xpTotal, 430 + 290);
   assert.equal(santaAfterCab.data.wallet.coinsBalance, coinsBeforeCab + 290);
+
+  // --- Admin switches a guest's NCB email to personal @gmail.com -> Google login works seamlessly ---
+  const editGmailRes = await admin.request(
+    'PUT',
+    `/api/admin/guests/${clients[0].guest.id}`,
+    {
+      name: clients[0].guest.name,
+      email: 'santa.personal.test@gmail.com',
+      nickname: 'GmailNick',
+    }
+  );
+  assert.equal(editGmailRes.status, 200);
+
+  const gmailClient = new CookieClient(ctx.baseUrl);
+  const gmailLogin = await gmailClient.request('POST', '/api/auth/google', {
+    credential: makeValidGoogleCredential({
+      sub: 'sub-new-personal-gmail-999',
+      email: 'santa.personal.test@gmail.com',
+      name: clients[0].guest.name,
+    }),
+  });
+  assert.equal(gmailLogin.status, 200);
+  assert.equal(gmailLogin.data.me.guest.id, clients[0].guest.id);
 });

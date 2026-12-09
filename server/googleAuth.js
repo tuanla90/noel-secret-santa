@@ -206,7 +206,7 @@ export function registerGoogleAuthRoutes({
 
     if (!matchedRow) {
       return res.status(403).json({
-        error: `Email "${verified.email}" không nằm trong danh sách tham gia Secret Santa TT Data & AIML. Vui lòng đăng nhập Google bằng đúng email công ty (@ncb-bank.vn) của bạn.`,
+        error: `Email "${verified.email}" không nằm trong danh sách tham gia sự kiện. Vui lòng đăng nhập Google bằng đúng địa chỉ email đã đăng ký với Ban Tổ Chức.`,
       });
     }
 

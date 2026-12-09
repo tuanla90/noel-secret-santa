@@ -614,18 +614,20 @@ export function registerAdminCoreRoutes({
       return res.status(400).json({ error: 'Định dạng Email không hợp lệ.' });
     }
 
-    const googleEmail =
-      typeof b.googleEmail === 'string'
+    const prevEmail = normalizeNcbEmail(existing.email);
+    const emailChanged = email !== prevEmail;
+    const prevGoogleEmail = String(existing.google_email || '').trim().toLowerCase();
+    const googleEmail = emailChanged
+      ? ''
+      : typeof b.googleEmail === 'string'
         ? b.googleEmail.trim().toLowerCase()
         : String(existing.google_email || '');
     if (googleEmail && !isValidEmailFormat(googleEmail)) {
       return res.status(400).json({ error: 'Định dạng Email Google không hợp lệ.' });
     }
-    const prevGoogleEmail = String(existing.google_email || '').trim().toLowerCase();
-    const nextGoogleSub =
-      googleEmail !== prevGoogleEmail ? '' : String(existing.google_sub || '');
-    const nextGoogleName =
-      googleEmail !== prevGoogleEmail ? '' : String(existing.google_name || '');
+    const shouldResetGoogleSub = emailChanged || googleEmail !== prevGoogleEmail;
+    const nextGoogleSub = shouldResetGoogleSub ? '' : String(existing.google_sub || '');
+    const nextGoogleName = shouldResetGoogleSub ? '' : String(existing.google_name || '');
 
     const employeeCode =
       typeof b.employeeCode === 'string'
