@@ -18,6 +18,7 @@ import { SecretMissionCard } from './SecretMissionCard';
 interface SecretSantaSectionProps {
   eventTitle: string;
   googleClientId: string;
+  allowLocalDevLogin?: boolean;
   guests: GuestPublicSummary[];
   stats: PublicStats;
   hobbyOptions: string[];
@@ -35,6 +36,7 @@ interface SecretSantaSectionProps {
 export function SecretSantaSection({
   eventTitle,
   googleClientId,
+  allowLocalDevLogin,
   guests,
   stats,
   hobbyOptions,
@@ -122,6 +124,7 @@ export function SecretSantaSection({
         {!me ? (
           <GoogleLoginCard
             googleClientId={googleClientId}
+            allowLocalDevLogin={allowLocalDevLogin}
             guests={guests}
             onAuthenticated={handleAuthenticated}
           />

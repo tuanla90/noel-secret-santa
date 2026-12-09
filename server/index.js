@@ -280,6 +280,9 @@ export function createApp(options = {}) {
     };
 
     const { googleClientId } = getGoogleAuthConfig(db);
+    const allowLocalDevLogin =
+      process.env.NODE_ENV !== 'production' &&
+      process.env.ALLOW_LOCAL_DEV_LOGIN === 'true';
 
     res.json({
       event,
@@ -288,6 +291,7 @@ export function createApp(options = {}) {
       hobbyOptions: getSharedHobbyOptions(db),
       hints: getPublicHints(db),
       googleClientId,
+      allowLocalDevLogin,
       leaderboardTop10: getPublicAnonymousTop10(db),
       phases: getAllEventPhases(db),
     });

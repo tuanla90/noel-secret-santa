@@ -134,6 +134,7 @@ export function App() {
           <SecretSantaSection
             eventTitle={overview.event.title}
             googleClientId={overview.googleClientId || ''}
+            allowLocalDevLogin={Boolean(overview.allowLocalDevLogin)}
             guests={overview.guests}
             stats={overview.stats}
             hobbyOptions={overview.hobbyOptions}

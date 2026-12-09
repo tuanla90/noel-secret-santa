@@ -114,8 +114,11 @@ class CookieClient {
     });
     this.applySetCookies(res.headers);
     if (expectText) {
-      const text = await res.text();
-      return { status: res.status, text };
+      const buf = Buffer.from(await res.arrayBuffer());
+      const hasUtf8Bom =
+        buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+      const text = buf.toString('utf8').replace(/^\uFEFF/, '');
+      return { status: res.status, text, hasUtf8Bom };
     }
     const data = await res.json().catch(() => null);
     return { status: res.status, data };
@@ -334,7 +337,7 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Blind Box + Ta
 
   const csvDrinks = await admin.request('GET', '/api/admin/export/drinks.csv', undefined, true);
   assert.equal(csvDrinks.status, 200);
-  assert.ok(csvDrinks.text.startsWith('\uFEFF'));
+  assert.equal(csvDrinks.hasUtf8Bom, true);
   assert.ok(csvDrinks.text.includes('Matcha Latte'));
   assert.equal(csvDrinks.text.includes('Người đặt'), false);
 

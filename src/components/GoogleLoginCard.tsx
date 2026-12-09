@@ -50,6 +50,7 @@ declare global {
  */
 export interface GoogleLoginCardProps {
   googleClientId: string;
+  allowLocalDevLogin?: boolean;
   guests: GuestPublicSummary[];
   onAuthenticated: (payload: MePayload) => Promise<void>;
 }
@@ -74,9 +75,11 @@ function isEmbeddedWebView(): boolean {
  */
 export function GoogleLoginCard({
   googleClientId,
+  allowLocalDevLogin,
   guests,
   onAuthenticated,
 }: GoogleLoginCardProps) {
+  const [devGuestId, setDevGuestId] = useState<string>('');
   const buttonContainerRef = useRef<HTMLDivElement | null>(null);
   const onAuthRef = useRef(onAuthenticated);
   onAuthRef.current = onAuthenticated;
@@ -186,6 +189,23 @@ export function GoogleLoginCard({
     );
   }, [guests, searchGuest]);
 
+  const handleLocalDevLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!devGuestId) return;
+    setVerifying(true);
+    setErrorText('');
+    try {
+      const res = await api.localDevLogin(Number(devGuestId));
+      await onAuthenticated(res.me);
+    } catch (err) {
+      setErrorText(
+        err instanceof ApiError ? err.message : 'Không thể đăng nhập thử nghiệm.'
+      );
+    } finally {
+      setVerifying(false);
+    }
+  };
+
   return (
     <div className="guest-selector-card" id="google-login-card">
       <div style={{ maxWidth: '560px', margin: '0 auto', padding: '8px 0 12px' }}>
@@ -215,6 +235,50 @@ export function GoogleLoginCard({
             <strong>@ncb-bank.vn</strong> của bạn trong danh sách. Các email không khớp danh sách sẽ không thể truy cập.
           </p>
         </div>
+
+        {allowLocalDevLogin && (
+          <form
+            onSubmit={handleLocalDevLogin}
+            style={{
+              marginBottom: '18px',
+              padding: '14px 16px',
+              borderRadius: '12px',
+              background: '#f2faf6',
+              border: '1.5px dashed var(--forest)',
+            }}
+          >
+            <div style={{ fontWeight: 800, color: 'var(--forest)', marginBottom: '4px' }}>
+              Chế độ Chạy Thử Localhost (Tự động tắt trên Production/Railway)
+            </div>
+            <p className="field-hint" style={{ marginBottom: '10px' }}>
+              Chọn nhanh bất kỳ thành viên nào để đóng vai thử nghiệm Khai hồ sơ, Sàn Túi Mù, Đấu Giá Kín, Đặt Nước và Đoán Santa ngay trên máy của bạn:
+            </p>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <select
+                id="local-dev-guest-select"
+                className="select"
+                style={{ flex: 1, minWidth: '220px' }}
+                value={devGuestId}
+                onChange={(e) => setDevGuestId(e.target.value)}
+              >
+                <option value="">-- Chọn nhân vật đóng vai để test --</option>
+                {guests.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="submit"
+                id="local-dev-login-btn"
+                className="btn btn-forest"
+                disabled={!devGuestId || verifying}
+              >
+                <span>Vào đóng vai ngay</span>
+              </button>
+            </div>
+          </form>
+        )}
 
         {embeddedBrowser && (
           <div className="alert alert-warn" style={{ marginBottom: '16px' }}>

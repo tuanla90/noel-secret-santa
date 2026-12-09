@@ -149,6 +149,7 @@ export interface PublicOverviewResponse {
   hobbyOptions: string[];
   hints: SecretHintPublic[];
   googleClientId: string;
+  allowLocalDevLogin?: boolean;
   leaderboardTop10: AnonymousLeaderboardTop10;
   phases: EventPhasesMap;
 }

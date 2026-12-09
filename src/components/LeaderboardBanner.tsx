@@ -169,7 +169,7 @@ export function LeaderboardBanner({
             >
               {wallet.transactions.length === 0 ? (
                 <p className="field-hint">
-                  Bạn chưa có giao dịch Điểm/Xu nào. Hãy hoàn thành Hồ sơ chuẩn (>= 3 sở thích + Chia sẻ thêm + Không thích) để nhận ngay gói thưởng đầu tiên!
+                  Bạn chưa có giao dịch Điểm/Xu nào. Hãy hoàn thành Hồ sơ chuẩn (tối thiểu 3 sở thích + Chia sẻ thêm + Không thích) để nhận ngay gói thưởng đầu tiên!
                 </p>
               ) : (
                 <div style={{ display: 'grid', gap: '6px' }}>

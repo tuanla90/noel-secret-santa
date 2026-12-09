@@ -64,6 +64,13 @@ export const api = {
     });
   },
 
+  localDevLogin(guestId: number): Promise<{ status: 'authenticated'; me: MePayload }> {
+    return apiFetch('/api/auth/local-dev-login', {
+      method: 'POST',
+      body: JSON.stringify({ guestId }),
+    });
+  },
+
   logoutGuest(): Promise<{ ok: boolean }> {
     return apiFetch('/api/auth/logout', { method: 'POST' });
   },

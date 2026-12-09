@@ -241,6 +241,28 @@ export function registerGoogleAuthRoutes({
     });
   });
 
+  // Chế độ đăng nhập giả lập CHỈ dành riêng cho chạy thử Local (tắt cứng hoàn toàn trên Production/Railway)
+  app.post('/api/auth/local-dev-login', (req, res) => {
+    const allowed =
+      process.env.NODE_ENV !== 'production' &&
+      process.env.ALLOW_LOCAL_DEV_LOGIN === 'true';
+    if (!allowed) {
+      return res.status(404).json({ error: 'Không hỗ trợ trên môi trường Production.' });
+    }
+    const guestId = Number(req.body?.guestId);
+    if (!Number.isInteger(guestId) || guestId <= 0) {
+      return res.status(400).json({ error: 'Vui lòng chọn thành viên để test.' });
+    }
+    const row = db
+      .prepare('SELECT * FROM guests WHERE id = ? AND active = 1')
+      .get(guestId);
+    if (!row) {
+      return res.status(404).json({ error: 'Không tìm thấy thành viên.' });
+    }
+    setGuestSessionCookie(res, row.id, sessionSecret);
+    return res.json({ status: 'authenticated', me: buildMePayload(row) });
+  });
+
   // Khóa hẳn endpoint tự liên kết email cá nhân
   app.post('/api/auth/google/link', (_req, res) => {
     return res.status(403).json({
