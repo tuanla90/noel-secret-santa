@@ -146,11 +146,17 @@ export function parseBulkGuestLine(rawLine) {
 
   let name = '';
   let email = '';
+  let googleEmail = '';
   let employeeCode = '';
 
   for (const part of parts) {
-    if (!email && part.includes('@')) {
-      email = normalizeNcbEmail(part);
+    if (part.includes('@')) {
+      const lowered = part.toLowerCase();
+      if (lowered.endsWith(`@${DEFAULT_EMAIL_DOMAIN}`)) {
+        if (!email) email = lowered;
+      } else if (!googleEmail) {
+        googleEmail = lowered;
+      }
     } else if (
       !employeeCode &&
       (/^\d\.\d{4}\.[A-Za-z0-9]+$/.test(part) || /^[A-Za-z]\d{4,7}$/.test(part))
@@ -172,6 +178,7 @@ export function parseBulkGuestLine(rawLine) {
   return {
     name,
     email: email.slice(0, 120),
+    googleEmail: googleEmail.slice(0, 120),
     employeeCode: employeeCode.slice(0, 40),
   };
 }

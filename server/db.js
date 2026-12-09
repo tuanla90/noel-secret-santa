@@ -181,6 +181,34 @@ export function formatGuestSelfProfile(row) {
   return {
     ...formatGuestPublicProfile(row),
     email: String(row?.email || ''),
+    googleEmail: String(row?.google_email || ''),
+  };
+}
+
+/**
+ * Đọc cấu hình Google OAuth hiệu lực (ưu tiên biến môi trường GOOGLE_CLIENT_ID, sau đó tới cấu hình lưu trong SQLite).
+ * @param {DatabaseSync} db Kết nối SQLite
+ * @returns {{ googleClientId: string, clientIdSource: 'env' | 'db' | 'none', allowGoogleSelfLink: boolean }}
+ */
+export function getGoogleAuthConfig(db) {
+  const envClientId = String(process.env.GOOGLE_CLIENT_ID || '').trim();
+  const row = db
+    .prepare(
+      'SELECT google_client_id, allow_google_self_link FROM event_settings WHERE id = 1'
+    )
+    .get();
+  const dbClientId = String(row?.google_client_id || '').trim();
+  const googleClientId = envClientId || dbClientId;
+  const clientIdSource = envClientId ? 'env' : dbClientId ? 'db' : 'none';
+  const allowGoogleSelfLink =
+    row?.allow_google_self_link === undefined
+      ? true
+      : Boolean(row.allow_google_self_link);
+
+  return {
+    googleClientId,
+    clientIdSource,
+    allowGoogleSelfLink,
   };
 }
 
@@ -259,6 +287,8 @@ export function createDb(dbPath = process.env.DB_PATH || DEFAULT_DB_PATH) {
       budget_text TEXT NOT NULL,
       rules_json TEXT NOT NULL,
       milestones_json TEXT NOT NULL,
+      google_client_id TEXT NOT NULL DEFAULT '',
+      allow_google_self_link INTEGER NOT NULL DEFAULT 1,
       updated_at TEXT NOT NULL
     );
 
@@ -266,6 +296,9 @@ export function createDb(dbPath = process.env.DB_PATH || DEFAULT_DB_PATH) {
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
       email TEXT NOT NULL DEFAULT '',
+      google_email TEXT NOT NULL DEFAULT '',
+      google_sub TEXT NOT NULL DEFAULT '',
+      google_name TEXT NOT NULL DEFAULT '',
       employee_code TEXT NOT NULL DEFAULT '',
       nickname TEXT NOT NULL DEFAULT '',
       pin_hash TEXT,
@@ -332,16 +365,42 @@ export function createDb(dbPath = process.env.DB_PATH || DEFAULT_DB_PATH) {
  * @param {DatabaseSync} db Kết nối SQLite
  */
 export function migrateGuestsAuthColumns(db) {
+  const eventCols = db.prepare('PRAGMA table_info(event_settings)').all();
+  const eventColNames = new Set(eventCols.map((c) => String(c.name)));
+  if (eventCols.length > 0) {
+    if (!eventColNames.has('google_client_id')) {
+      db.exec(
+        "ALTER TABLE event_settings ADD COLUMN google_client_id TEXT NOT NULL DEFAULT '';"
+      );
+    }
+    if (!eventColNames.has('allow_google_self_link')) {
+      db.exec(
+        'ALTER TABLE event_settings ADD COLUMN allow_google_self_link INTEGER NOT NULL DEFAULT 1;'
+      );
+    }
+  }
+
   const cols = db.prepare('PRAGMA table_info(guests)').all();
   const colNames = new Set(cols.map((c) => String(c.name)));
 
   if (!colNames.has('email')) {
     db.exec("ALTER TABLE guests ADD COLUMN email TEXT NOT NULL DEFAULT '';");
   }
+  if (!colNames.has('google_email')) {
+    db.exec("ALTER TABLE guests ADD COLUMN google_email TEXT NOT NULL DEFAULT '';");
+  }
+  if (!colNames.has('google_sub')) {
+    db.exec("ALTER TABLE guests ADD COLUMN google_sub TEXT NOT NULL DEFAULT '';");
+  }
+  if (!colNames.has('google_name')) {
+    db.exec("ALTER TABLE guests ADD COLUMN google_name TEXT NOT NULL DEFAULT '';");
+  }
   if (!colNames.has('employee_code')) {
     db.exec("ALTER TABLE guests ADD COLUMN employee_code TEXT NOT NULL DEFAULT '';");
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_guests_email ON guests(email);');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_guests_google_email ON guests(google_email);');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_guests_google_sub ON guests(google_sub);');
 
   const existingGuests = db
     .prepare('SELECT id, name, email, employee_code FROM guests')
@@ -380,6 +439,19 @@ export function migrateGuestsAuthColumns(db) {
  * @param {DatabaseSync} db Kết nối SQLite
  */
 export function factoryResetDatabase(db) {
+  const prevRow = db
+    .prepare(
+      'SELECT google_client_id, allow_google_self_link FROM event_settings WHERE id = 1'
+    )
+    .get();
+  const savedClientId = String(prevRow?.google_client_id || '');
+  const savedAllowSelfLink =
+    prevRow?.allow_google_self_link === undefined
+      ? 1
+      : Number(prevRow.allow_google_self_link)
+        ? 1
+        : 0;
+
   db.exec('BEGIN IMMEDIATE');
   try {
     db.exec(`
@@ -391,6 +463,11 @@ export function factoryResetDatabase(db) {
       DELETE FROM event_settings;
     `);
     seedIfEmpty(db);
+    if (savedClientId || savedAllowSelfLink !== 1) {
+      db.prepare(
+        'UPDATE event_settings SET google_client_id = ?, allow_google_self_link = ? WHERE id = 1'
+      ).run(savedClientId, savedAllowSelfLink);
+    }
     db.exec('COMMIT');
   } catch (err) {
     try {

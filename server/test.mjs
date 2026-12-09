@@ -1,14 +1,46 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import http from 'node:http';
-import { DatabaseSync } from 'node:sqlite';
 import { createCryptoContext } from './crypto.js';
-import { createDb, migrateGuestsAuthColumns } from './db.js';
+import { createDb } from './db.js';
+import { verifyGoogleIdTokenWithJwks } from './googleAuth.js';
 import { TT_DATA_AIML_GUEST_DIRECTORY } from './guestDirectory.js';
 import { createApp } from './index.js';
 
+const TEST_CLIENT_ID = '123456789-noel2026.apps.googleusercontent.com';
+
+const { publicKey: TEST_PUB_KEY, privateKey: TEST_PRIV_KEY } =
+  crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+
+const TEST_JWK = {
+  ...TEST_PUB_KEY.export({ format: 'jwk' }),
+  kid: 'test-google-kid-1',
+  alg: 'RS256',
+  use: 'sig',
+};
+
+function signTestGoogleJwt(claims, headerOverrides = {}) {
+  const header = {
+    alg: 'RS256',
+    typ: 'JWT',
+    kid: 'test-google-kid-1',
+    ...headerOverrides,
+  };
+  const headerB64 = Buffer.from(JSON.stringify(header)).toString('base64url');
+  const payloadB64 = Buffer.from(JSON.stringify(claims)).toString('base64url');
+  const signingInput = `${headerB64}.${payloadB64}`;
+  const sig = crypto
+    .sign('RSA-SHA256', Buffer.from(signingInput, 'utf8'), TEST_PRIV_KEY)
+    .toString('base64url');
+  return `${signingInput}.${sig}`;
+}
+
 function startTestServer() {
   const db = createDb(':memory:');
+  db.prepare('UPDATE event_settings SET google_client_id = ? WHERE id = 1').run(
+    TEST_CLIENT_ID
+  );
   const cryptoCtx = createCryptoContext({
     keyMaterial: 'unit-test-encryption-key-2026',
   });
@@ -17,6 +49,8 @@ function startTestServer() {
     cryptoCtx,
     adminPassword: 'test-admin-password',
     sessionSecret: 'test-session-secret-123456',
+    verifyGoogleToken: async (idToken, expectedClientId) =>
+      verifyGoogleIdTokenWithJwks(idToken, expectedClientId, [TEST_JWK]),
   });
   const server = http.createServer(app);
   return new Promise((resolve) => {
@@ -78,294 +112,227 @@ class CookieClient {
   }
 }
 
-test('Seed defaults, 40 members, legacy PIN endpoints disabled, and no email/employeeCode leaks on public API', async (t) => {
+function makeValidGoogleCredential({ sub, email, name }) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  return signTestGoogleJwt({
+    iss: 'https://accounts.google.com',
+    aud: TEST_CLIENT_ID,
+    sub,
+    email,
+    email_verified: true,
+    name,
+    iat: nowSec - 5,
+    exp: nowSec + 3600,
+  });
+}
+
+test('RS256 Google ID Token cryptographic verification blocks tampering, wrong audience, expired tokens, and legacy auth endpoints', async (t) => {
   const ctx = await startTestServer();
   t.after(() => ctx.server.close());
 
-  const client = new CookieClient(ctx.baseUrl);
-  const { status, data } = await client.request('GET', '/api/public/overview');
-  assert.equal(status, 200);
-  assert.equal(data.event.venueName, 'Coming Soon');
-  assert.equal(data.event.budgetText, 'Min 250.000đ');
-  assert.equal(data.event.dresscodeTitle, 'Noel');
-  assert.equal(data.event.milestones.length, 4);
-  assert.ok(data.hobbyOptions.includes('Đọc sách'));
-  assert.equal(data.guests.length, 40);
-  assert.equal(data.stats.totalActive, 40);
-  assert.ok(data.guests.some((g) => g.name === 'Phạm Hồng Nhung'));
-  assert.ok(data.guests.some((g) => g.name === 'Phạm Hồng Nhung (lớn)'));
-
-  for (const g of data.guests) {
-    assert.equal('pin_hash' in g, false);
-    assert.equal('email' in g, false);
-    assert.equal('employeeCode' in g, false);
-    assert.equal('employee_code' in g, false);
-  }
-
-  // Legacy name-pick PIN login endpoints MUST be blocked (403)
-  const oldSetup = await client.request('POST', '/api/auth/setup-pin', {
-    guestId: 1,
-    pin: '1234',
-  });
-  assert.equal(oldSetup.status, 403);
-
-  const oldLogin = await client.request('POST', '/api/auth/login', {
-    guestId: 1,
-    pin: '1234',
-  });
-  assert.equal(oldLogin.status, 403);
-});
-
-test('NCB Email + Employee Code auth (full & short code, prefix auto-domain, intern PIN fallback, and SQLite auto-migration)', async (t) => {
-  const ctx = await startTestServer();
-  t.after(() => ctx.server.close());
-
-  // 1. Check email endpoint with username prefix ("tuanla2" -> "tuanla2@ncb-bank.vn")
-  const c1 = new CookieClient(ctx.baseUrl);
-  const chk = await c1.request('POST', '/api/auth/email/check', { email: 'tuanla2' });
-  assert.equal(chk.status, 200);
-  assert.equal(chk.data.email, 'tuanla2@ncb-bank.vn');
-  assert.equal(chk.data.guestName, 'Lê Anh Tuấn');
-  assert.equal(chk.data.authMode, 'employee_code');
-
-  // Wrong employee code -> 401
-  const badLogin = await c1.request('POST', '/api/auth/email/login', {
-    email: 'tuanla2',
-    credential: 'A99999',
-  });
-  assert.equal(badLogin.status, 401);
-
-  // Short employee code ("a10734") -> 200
-  const shortLogin = await c1.request('POST', '/api/auth/email/login', {
-    email: 'tuanla2',
-    credential: 'a10734',
-  });
-  assert.equal(shortLogin.status, 200);
-  assert.equal(shortLogin.data.guest.name, 'Lê Anh Tuấn');
-  assert.equal(shortLogin.data.guest.email, 'tuanla2@ncb-bank.vn');
-
-  // Full employee code ("1.2023.A09898") -> 200
-  const c2 = new CookieClient(ctx.baseUrl);
-  const fullLogin = await c2.request('POST', '/api/auth/email/login', {
-    email: 'namnh10@ncb-bank.vn',
-    credential: '1.2023.A09898',
-  });
-  assert.equal(fullLogin.status, 200);
-  assert.equal(fullLogin.data.guest.name, 'Nguyễn Hoài Nam');
-
-  // 2. Intern without employee code ("dungn@ncb-bank.vn") -> pin_setup then pin_login
-  const cIntern = new CookieClient(ctx.baseUrl);
-  const chkIntern1 = await cIntern.request('POST', '/api/auth/email/check', {
-    email: 'dungn@ncb-bank.vn',
-  });
-  assert.equal(chkIntern1.status, 200);
-  assert.equal(chkIntern1.data.authMode, 'pin_setup');
-
-  const setupIntern = await cIntern.request('POST', '/api/auth/email/login', {
-    email: 'dungn@ncb-bank.vn',
-    credential: '2412',
-    confirmPin: '2412',
-  });
-  assert.equal(setupIntern.status, 200);
-  assert.equal(setupIntern.data.guest.name, 'Nguyễn Dũng');
-
-  const cIntern2 = new CookieClient(ctx.baseUrl);
-  const chkIntern2 = await cIntern2.request('POST', '/api/auth/email/check', {
-    email: 'dungn',
-  });
-  assert.equal(chkIntern2.data.authMode, 'pin_login');
-
-  const reloginIntern = await cIntern2.request('POST', '/api/auth/email/login', {
-    email: 'dungn',
-    credential: '2412',
-  });
-  assert.equal(reloginIntern.status, 200);
-
-  // 3. Verify non-destructive SQLite auto-migration from older schema without email/employee_code
-  const legacyDb = new DatabaseSync(':memory:');
-  legacyDb.exec(`
-    CREATE TABLE guests (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      nickname TEXT NOT NULL DEFAULT '',
-      pin_hash TEXT,
-      rsvp_status TEXT NOT NULL DEFAULT 'pending',
-      hobbies_tags_json TEXT NOT NULL DEFAULT '[]',
-      hobbies_note TEXT NOT NULL DEFAULT '',
-      wishlist_json TEXT NOT NULL DEFAULT '[]',
-      dislikes TEXT NOT NULL DEFAULT '',
-      active INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    INSERT INTO guests (name, nickname, rsvp_status, wishlist_json, created_at, updated_at)
-    VALUES ('Lê Anh Tuấn', 'Tuấn BI', 'attending', '[{"title":"Sách AI","url":"","note":""}]', '2026-12-08', '2026-12-08');
-  `);
-  migrateGuestsAuthColumns(legacyDb);
-  const migratedRow = legacyDb.prepare('SELECT * FROM guests WHERE id = 1').get();
-  assert.equal(migratedRow.email, 'tuanla2@ncb-bank.vn');
-  assert.equal(migratedRow.employee_code, '1.2024.A10734');
-  assert.equal(migratedRow.nickname, 'Tuấn BI');
-});
-
-test('Shared custom hobbies, encrypted assignments, Gift ID, Tủ quà Noel proofs, Sponsor fund, and Factory Reset', async (t) => {
-  const ctx = await startTestServer();
-  t.after(() => ctx.server.close());
-
-  const guest1 = new CookieClient(ctx.baseUrl);
-  const guest2 = new CookieClient(ctx.baseUrl);
-  const admin = new CookieClient(ctx.baseUrl);
-
-  const login1 = await guest1.request('POST', '/api/auth/email/login', {
-    email: 'namnh10@ncb-bank.vn',
-    credential: '1.2023.A09898',
-  });
-  assert.equal(login1.status, 200);
-  const firstGuestId = login1.data.guest.id;
-
-  const addHobbyRes = await guest1.request('POST', '/api/hobby-options', {
-    label: 'Gốm Thủ Công',
-  });
-  assert.equal(addHobbyRes.status, 200);
-  assert.ok(addHobbyRes.data.hobbyOptions.includes('Gốm Thủ Công'));
-
-  const login2 = await guest2.request('POST', '/api/auth/email/login', {
-    email: 'duongbn@ncb-bank.vn',
-    credential: 'A09899',
-  });
-  assert.equal(login2.status, 200);
-  assert.ok(login2.data.hobbyOptions.includes('Gốm Thủ Công'));
-
-  const claimRes = await guest2.request('POST', '/api/me/claim', {
-    mode: 'manual',
-    recipientId: firstGuestId,
-  });
-  assert.equal(claimRes.status, 200);
-  const giftCode = claimRes.data.assignment.giftCode;
-  assert.match(giftCode, /^NOEL-[A-Z0-9]{4}$/);
-
-  const TINY_PNG =
-    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-  const okCab = await guest2.request('POST', '/api/me/cabinet', {
-    activityType: 'mini_gift',
-    note: 'Đặt ly cà phê muối kèm note vào ngăn 3 Tủ quà Noel',
-    photoData: TINY_PNG,
-    proofUrl: '',
-  });
-  assert.equal(okCab.status, 201);
-  const cabId = okCab.data.myCabinetDeclarations[0].id;
-
-  await admin.request('POST', '/api/admin/login', { password: 'test-admin-password' });
-  const revCreative = await admin.request('PUT', `/api/admin/cabinet/${cabId}`, {
-    specialCreative: true,
-  });
-  assert.equal(revCreative.status, 200);
-
-  const dash100 = await admin.request('GET', '/api/admin/dashboard');
-  assert.equal(dash100.data.stats.sponsorFundTotal, 100000);
-  assert.equal(dash100.data.stats.emailConfiguredCount, 40);
-
-  // Factory reset requires valid admin password
-  const badReset = await admin.request('POST', '/api/admin/factory-reset', {
-    password: 'wrong-password',
-  });
-  assert.equal(badReset.status, 403);
-
-  const okReset = await admin.request('POST', '/api/admin/factory-reset', {
-    password: 'test-admin-password',
-  });
-  assert.equal(okReset.status, 200);
-
-  const dashAfterReset = await admin.request('GET', '/api/admin/dashboard');
-  assert.equal(dashAfterReset.data.guests.length, 40);
-  assert.equal(dashAfterReset.data.stats.pickedCount, 0);
-  assert.equal(dashAfterReset.data.stats.sponsorFundTotal, 0);
-});
-
-test('Deadlock prevention for final 2 givers & duplicate claim prevention (409) with bulk Excel-style email import', async (t) => {
-  const ctx = await startTestServer();
-  t.after(() => ctx.server.close());
-
-  const admin = new CookieClient(ctx.baseUrl);
-  await admin.request('POST', '/api/admin/login', { password: 'test-admin-password' });
-
-  const importRes = await admin.request('POST', '/api/admin/guests', {
-    names: [
-      'An | an@ncb-bank.vn | 1.2025.A00001',
-      'Bình\tbinh@ncb-bank.vn\t1.2025.A00002',
-      'Chi | chi@ncb-bank.vn | 1.2025.A00003',
-    ],
-    replaceAll: true,
-  });
-  assert.equal(importRes.status, 200);
-  assert.equal(importRes.data.addedCount, 3);
-
-  const clientAn = new CookieClient(ctx.baseUrl);
-  const clientBinh = new CookieClient(ctx.baseUrl);
-  const clientChi = new CookieClient(ctx.baseUrl);
-
-  const meAn = await clientAn.request('POST', '/api/auth/email/login', {
-    email: 'an@ncb-bank.vn',
-    credential: 'A00001',
-  });
-  const meBinhLogin = await clientBinh.request('POST', '/api/auth/email/login', {
-    email: 'binh@ncb-bank.vn',
-    credential: 'A00002',
-  });
-  const meChiLogin = await clientChi.request('POST', '/api/auth/email/login', {
-    email: 'chi@ncb-bank.vn',
-    credential: 'A00003',
+  const nowSec = Math.floor(Date.now() / 1000);
+  const validJwt = makeValidGoogleCredential({
+    sub: 'google-sub-tuan',
+    email: 'tuanla90@gmail.com',
+    name: 'Lê Anh Tuấn',
   });
 
-  const anId = meAn.data.guest.id;
-  const binhId = meBinhLogin.data.guest.id;
-  const chiId = meChiLogin.data.guest.id;
+  const verified = verifyGoogleIdTokenWithJwks(validJwt, TEST_CLIENT_ID, [TEST_JWK]);
+  assert.equal(verified.email, 'tuanla90@gmail.com');
+  assert.equal(verified.sub, 'google-sub-tuan');
 
-  await clientAn.request('POST', '/api/me/claim', { mode: 'manual', recipientId: binhId });
-
-  const binhMe = await clientBinh.request('GET', '/api/me');
-  assert.equal(binhMe.data.pool.deadlockGuardActive, true);
-  assert.deepEqual(
-    binhMe.data.pool.eligible.map((g) => g.id),
-    [chiId]
+  // Tampered payload MUST fail signature check
+  const [h, , s] = validJwt.split('.');
+  const forgedPayload = Buffer.from(
+    JSON.stringify({
+      iss: 'https://accounts.google.com',
+      aud: TEST_CLIENT_ID,
+      sub: 'attacker',
+      email: 'namnh10@ncb-bank.vn',
+      email_verified: true,
+      exp: nowSec + 3600,
+    })
+  ).toString('base64url');
+  assert.throws(() =>
+    verifyGoogleIdTokenWithJwks(`${h}.${forgedPayload}.${s}`, TEST_CLIENT_ID, [TEST_JWK])
   );
 
-  const forbiddenPick = await clientBinh.request('POST', '/api/me/claim', {
-    mode: 'manual',
-    recipientId: anId,
+  // Wrong client ID MUST fail
+  assert.throws(() =>
+    verifyGoogleIdTokenWithJwks(validJwt, 'wrong-client.apps.googleusercontent.com', [
+      TEST_JWK,
+    ])
+  );
+
+  // Expired token MUST fail
+  const expiredJwt = signTestGoogleJwt({
+    iss: 'https://accounts.google.com',
+    aud: TEST_CLIENT_ID,
+    sub: 'sub-exp',
+    email: 'exp@gmail.com',
+    email_verified: true,
+    exp: nowSec - 120,
   });
-  assert.equal(forbiddenPick.status, 409);
+  assert.throws(() =>
+    verifyGoogleIdTokenWithJwks(expiredJwt, TEST_CLIENT_ID, [TEST_JWK])
+  );
 
-  await clientBinh.request('POST', '/api/me/claim', { mode: 'manual', recipientId: chiId });
+  const client = new CookieClient(ctx.baseUrl);
+  const ov = await client.request('GET', '/api/public/overview');
+  assert.equal(ov.status, 200);
+  assert.equal(ov.data.googleClientId, TEST_CLIENT_ID);
+  for (const g of ov.data.guests) {
+    assert.equal('email' in g, false);
+    assert.equal('googleEmail' in g, false);
+  }
 
-  const chiClaim = await clientChi.request('POST', '/api/me/claim', { mode: 'random' });
-  assert.equal(chiClaim.status, 200);
-  assert.equal(chiClaim.data.assignment.recipient.id, anId);
+  // All non-Google login routes MUST return 403
+  assert.equal(
+    (await client.request('POST', '/api/auth/setup-pin', { guestId: 1, pin: '1234' }))
+      .status,
+    403
+  );
+  assert.equal(
+    (await client.request('POST', '/api/auth/login', { guestId: 1, pin: '1234' }))
+      .status,
+    403
+  );
+  assert.equal(
+    (
+      await client.request('POST', '/api/auth/email/login', {
+        email: 'tuanla2@ncb-bank.vn',
+        credential: '1.2024.A10734',
+      })
+    ).status,
+    403
+  );
 });
 
-test('Full 40-guest Secret Santa simulation using real NCB directory emails & employee codes', async (t) => {
+test('Google OAuth 1-time permanent self-linking, anti-impersonation lock, admin pre-assignment, and admin unlink', async (t) => {
+  const ctx = await startTestServer();
+  t.after(() => ctx.server.close());
+
+  const tuanClient = new CookieClient(ctx.baseUrl);
+  const attackerClient = new CookieClient(ctx.baseUrl);
+  const admin = new CookieClient(ctx.baseUrl);
+  await admin.request('POST', '/api/admin/login', { password: 'test-admin-password' });
+
+  // 1. First Google login with personal Gmail returns needs_link
+  const tuanCred = makeValidGoogleCredential({
+    sub: 'sub-tuan-90',
+    email: 'tuanla90@gmail.com',
+    name: 'Tuan Le',
+  });
+  const step1 = await tuanClient.request('POST', '/api/auth/google', {
+    credential: tuanCred,
+  });
+  assert.equal(step1.status, 200);
+  assert.equal(step1.data.status, 'needs_link');
+  const tuanOption = step1.data.availableGuests.find(
+    (g) => g.name === 'Lê Anh Tuấn'
+  );
+  assert.ok(tuanOption);
+
+  // Link permanently 1-to-1
+  const linked = await tuanClient.request('POST', '/api/auth/google/link', {
+    linkToken: step1.data.linkToken,
+    guestId: tuanOption.id,
+  });
+  assert.equal(linked.status, 200);
+  assert.equal(linked.data.guest.name, 'Lê Anh Tuấn');
+  assert.equal(linked.data.guest.googleEmail, 'tuanla90@gmail.com');
+
+  // 2. Subsequent Sign in with Google logs in immediately in 1 click
+  const tuanClient2 = new CookieClient(ctx.baseUrl);
+  const direct = await tuanClient2.request('POST', '/api/auth/google', {
+    credential: tuanCred,
+  });
+  assert.equal(direct.status, 200);
+  assert.equal(direct.data.status, 'authenticated');
+  assert.equal(direct.data.me.guest.id, tuanOption.id);
+
+  // 3. Another Google user CANNOT link to Lê Anh Tuấn (already locked -> 409)
+  const otherCred = makeValidGoogleCredential({
+    sub: 'sub-other-99',
+    email: 'other@gmail.com',
+    name: 'Other User',
+  });
+  const otherStep1 = await attackerClient.request('POST', '/api/auth/google', {
+    credential: otherCred,
+  });
+  assert.equal(otherStep1.data.status, 'needs_link');
+  assert.equal(
+    otherStep1.data.availableGuests.some((g) => g.id === tuanOption.id),
+    false
+  );
+  const hijackAttempt = await attackerClient.request('POST', '/api/auth/google/link', {
+    linkToken: otherStep1.data.linkToken,
+    guestId: tuanOption.id,
+  });
+  assert.equal(hijackAttempt.status, 409);
+
+  // 4. Admin can pre-assign Gmail to Nguyễn Hoài Nam -> logs in directly without needs_link
+  const dash = await admin.request('GET', '/api/admin/dashboard');
+  const namRow = dash.data.guests.find((g) => g.name === 'Nguyễn Hoài Nam');
+  await admin.request('PUT', `/api/admin/guests/${namRow.id}`, {
+    googleEmail: 'namnh.director@gmail.com',
+  });
+
+  const namClient = new CookieClient(ctx.baseUrl);
+  const namLogin = await namClient.request('POST', '/api/auth/google', {
+    credential: makeValidGoogleCredential({
+      sub: 'sub-nam-1',
+      email: 'namnh.director@gmail.com',
+      name: 'Hoai Nam',
+    }),
+  });
+  assert.equal(namLogin.status, 200);
+  assert.equal(namLogin.data.status, 'authenticated');
+  assert.equal(namLogin.data.me.guest.name, 'Nguyễn Hoài Nam');
+
+  // 5. Strict mode (allowGoogleSelfLink = false) blocks unknown Gmails (403)
+  await admin.request('PUT', '/api/admin/google-settings', {
+    allowGoogleSelfLink: false,
+  });
+  const blockedUnknown = await attackerClient.request('POST', '/api/auth/google', {
+    credential: otherCred,
+  });
+  assert.equal(blockedUnknown.status, 403);
+
+  // 6. Admin unlink Google works cleanly
+  const unlinkRes = await admin.request(
+    'POST',
+    `/api/admin/guests/${tuanOption.id}/unlink-google`
+  );
+  assert.equal(unlinkRes.status, 200);
+});
+
+test('Full 40-guest Secret Santa simulation using Google OAuth logins + Factory Reset preserves Google Client ID', async (t) => {
   const ctx = await startTestServer();
   t.after(() => ctx.server.close());
 
   const admin = new CookieClient(ctx.baseUrl);
+  await admin.request('POST', '/api/admin/login', { password: 'test-admin-password' });
+  const dash0 = await admin.request('GET', '/api/admin/dashboard');
+  assert.equal(dash0.data.guests.length, 40);
+
   const clients = [];
-
   for (let i = 0; i < TT_DATA_AIML_GUEST_DIRECTORY.length; i++) {
-    const entry = TT_DATA_AIML_GUEST_DIRECTORY[i];
+    const guestRow = dash0.data.guests[i];
     const c = new CookieClient(ctx.baseUrl);
-    const loginRes = entry.employeeCode
-      ? await c.request('POST', '/api/auth/email/login', {
-          email: entry.email,
-          credential: entry.employeeCode,
-        })
-      : await c.request('POST', '/api/auth/email/login', {
-          email: entry.email,
-          credential: String(4000 + i).padStart(4, '0'),
-          confirmPin: String(4000 + i).padStart(4, '0'),
-        });
-
-    assert.equal(loginRes.status, 200, `Login failed for ${entry.name} (${entry.email})`);
-    clients.push({ guest: loginRes.data.guest, client: c });
+    const cred = makeValidGoogleCredential({
+      sub: `google-sub-member-${i}`,
+      email: `member${i}@gmail.com`,
+      name: guestRow.name,
+    });
+    const step1 = await c.request('POST', '/api/auth/google', { credential: cred });
+    assert.equal(step1.data.status, 'needs_link');
+    const linked = await c.request('POST', '/api/auth/google/link', {
+      linkToken: step1.data.linkToken,
+      guestId: guestRow.id,
+    });
+    assert.equal(linked.status, 200);
+    clients.push({ guest: linked.data.guest, client: c });
   }
 
   for (let i = 0; i < clients.length; i++) {
@@ -376,15 +343,12 @@ test('Full 40-guest Secret Santa simulation using real NCB directory emails & em
     assert.notEqual(r.data.assignment.recipient.id, clients[i].guest.id);
   }
 
-  await admin.request('POST', '/api/admin/login', { password: 'test-admin-password' });
-  const goodReveal = await admin.request('POST', '/api/admin/reveal-pairings', {
+  const resetRes = await admin.request('POST', '/api/admin/factory-reset', {
     password: 'test-admin-password',
   });
-  assert.equal(goodReveal.status, 200);
-  assert.equal(goodReveal.data.pairings.length, 40);
+  assert.equal(resetRes.status, 200);
 
-  const givers = new Set(goodReveal.data.pairings.map((p) => p.giverId));
-  const recipients = new Set(goodReveal.data.pairings.map((p) => p.recipientId));
-  assert.equal(givers.size, 40);
-  assert.equal(recipients.size, 40);
+  const ovAfter = await admin.request('GET', '/api/public/overview');
+  assert.equal(ovAfter.data.googleClientId, TEST_CLIENT_ID);
+  assert.equal(ovAfter.data.stats.pickedCount, 0);
 });

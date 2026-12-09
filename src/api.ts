@@ -6,9 +6,10 @@ import type {
   CabinetAdminStatus,
   CabinetDeclarationItem,
   ChecklistState,
-  EmailAuthCheckResponse,
   EventSettings,
   GiftLookupResult,
+  GoogleAuthConfig,
+  GoogleLoginResponse,
   MePayload,
   PublicOverviewResponse,
   RsvpStatus,
@@ -53,21 +54,17 @@ export const api = {
     return apiFetch('/api/public/overview');
   },
 
-  checkEmailAuth(email: string): Promise<EmailAuthCheckResponse> {
-    return apiFetch('/api/auth/email/check', {
+  loginWithGoogle(credential: string): Promise<GoogleLoginResponse> {
+    return apiFetch('/api/auth/google', {
       method: 'POST',
-      body: JSON.stringify({ email }),
+      body: JSON.stringify({ credential }),
     });
   },
 
-  loginWithEmail(payload: {
-    email: string;
-    credential: string;
-    confirmPin?: string;
-  }): Promise<MePayload> {
-    return apiFetch('/api/auth/email/login', {
+  linkGoogleAccount(linkToken: string, guestId: number): Promise<MePayload> {
+    return apiFetch('/api/auth/google/link', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ linkToken, guestId }),
     });
   },
 
@@ -179,6 +176,7 @@ export const api = {
     name: string;
     nickname: string;
     email?: string;
+    googleEmail?: string;
     employeeCode?: string;
   }): Promise<{ id: number }> {
     return apiFetch('/api/admin/guests', {
@@ -203,6 +201,7 @@ export const api = {
       name?: string;
       nickname?: string;
       email?: string;
+      googleEmail?: string;
       employeeCode?: string;
       active?: boolean;
     }
@@ -210,6 +209,22 @@ export const api = {
     return apiFetch(`/api/admin/guests/${id}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
+    });
+  },
+
+  updateGoogleSettings(payload: {
+    googleClientId?: string;
+    allowGoogleSelfLink?: boolean;
+  }): Promise<GoogleAuthConfig> {
+    return apiFetch('/api/admin/google-settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  unlinkGuestGoogle(id: number): Promise<{ ok: boolean }> {
+    return apiFetch(`/api/admin/guests/${id}/unlink-google`, {
+      method: 'POST',
     });
   },
 

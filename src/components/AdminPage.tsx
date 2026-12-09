@@ -40,6 +40,7 @@ import type {
 } from '../types';
 import { matchesSearchQuery } from '../utils/text';
 import { AdminFactoryResetModal } from './AdminFactoryResetModal';
+import { AdminGoogleSettingsPanel } from './AdminGoogleSettingsPanel';
 
 interface AdminPageProps {
   onEventUpdated: () => Promise<void>;
@@ -125,8 +126,8 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
 
   // Guest add & bulk import state
   const [singleName, setSingleName] = useState('');
+  const [singleGoogleEmail, setSingleGoogleEmail] = useState('');
   const [singleEmail, setSingleEmail] = useState('');
-  const [singleEmployeeCode, setSingleEmployeeCode] = useState('');
   const [singleNickname, setSingleNickname] = useState('');
   const [bulkText, setBulkText] = useState('');
   const [bulkReplaceAll, setBulkReplaceAll] = useState(false);
@@ -135,8 +136,8 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
   // Edit guest modal
   const [editingGuest, setEditingGuest] = useState<AdminGuestRow | null>(null);
   const [editName, setEditName] = useState('');
+  const [editGoogleEmail, setEditGoogleEmail] = useState('');
   const [editEmail, setEditEmail] = useState('');
-  const [editEmployeeCode, setEditEmployeeCode] = useState('');
   const [editNickname, setEditNickname] = useState('');
 
   // Reveal pairings modal
@@ -308,12 +309,12 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
       await api.addSingleGuest({
         name: singleName.trim(),
         nickname: singleNickname.trim(),
+        googleEmail: singleGoogleEmail.trim(),
         email: singleEmail.trim(),
-        employeeCode: singleEmployeeCode.trim(),
       });
       setSingleName('');
+      setSingleGoogleEmail('');
       setSingleEmail('');
-      setSingleEmployeeCode('');
       setSingleNickname('');
       await loadDashboard();
       await onEventUpdated();
@@ -363,8 +364,8 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
     try {
       await api.updateGuestAdmin(editingGuest.id, {
         name: editName.trim(),
+        googleEmail: editGoogleEmail.trim(),
         email: editEmail.trim(),
-        employeeCode: editEmployeeCode.trim(),
         nickname: editNickname.trim(),
       });
       setEditingGuest(null);
@@ -378,15 +379,15 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
     }
   };
 
-  const handleResetPin = async (guest: AdminGuestRow) => {
+  const handleUnlinkGoogle = async (guest: AdminGuestRow) => {
     setBusyAction(true);
     setFeedback(null);
     try {
-      await api.resetGuestPin(guest.id);
+      await api.unlinkGuestGoogle(guest.id);
       await loadDashboard();
       await onEventUpdated();
       showSuccess(
-        `Đã xóa mã PIN của ${guest.name}. Lần tới vào họ sẽ tự đặt PIN 4 số mới.`
+        `Đã gỡ liên kết Google của ${guest.name}. Thành viên có thể đăng nhập và liên kết Gmail mới.`
       );
     } catch (err) {
       showError(err);
@@ -725,8 +726,9 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
             guestSearch,
             g.name,
             g.nickname,
-            g.email,
-            g.employeeCode
+            g.googleEmail,
+            g.googleName,
+            g.email
           )
         );
         return (
@@ -737,6 +739,17 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                 <strong>Bảo mật AES-256-GCM &amp; Chống lộ spoiler:</strong> Cặp ghép và Mã ID được mã hóa trong SQLite. Bảng dưới chỉ hiện tiến độ, tuyệt đối không lộ ai tặng cho ai.
               </div>
             </div>
+
+            <AdminGoogleSettingsPanel
+              config={dashboard.googleAuth}
+              googleLinkedCount={dashboard.stats.googleLinkedCount || 0}
+              totalActive={dashboard.stats.totalActive}
+              onUpdated={async () => {
+                await loadDashboard();
+                await onEventUpdated();
+              }}
+              onFeedback={(type, text) => setFeedback({ type, text })}
+            />
 
             <div className="form-row-2" style={{ marginBottom: '20px' }}>
               <div className="admin-panel" style={{ marginBottom: 0 }}>
@@ -761,32 +774,32 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                     />
                   </div>
                   <div className="field">
-                    <label className="field-label" htmlFor="admin-add-email">
-                      Email @ncb-bank.vn
+                    <label className="field-label" htmlFor="admin-add-google-email">
+                      Gmail đăng nhập (tùy chọn — để trống cho tự liên kết lần đầu)
                     </label>
                     <input
-                      id="admin-add-email"
+                      id="admin-add-google-email"
                       type="text"
                       className="input"
-                      placeholder="Ví dụ: tuanla2@ncb-bank.vn"
-                      value={singleEmail}
-                      onChange={(e) => setSingleEmail(e.target.value)}
+                      placeholder="Ví dụ: tuanla90@gmail.com"
+                      value={singleGoogleEmail}
+                      onChange={(e) => setSingleGoogleEmail(e.target.value)}
                       maxLength={120}
                     />
                   </div>
                   <div className="form-row-2">
                     <div className="field">
-                      <label className="field-label" htmlFor="admin-add-code">
-                        Mã nhân sự (tùy chọn)
+                      <label className="field-label" htmlFor="admin-add-email">
+                        Email nội bộ (tùy chọn)
                       </label>
                       <input
-                        id="admin-add-code"
+                        id="admin-add-email"
                         type="text"
                         className="input"
-                        placeholder="1.2024.A10734"
-                        value={singleEmployeeCode}
-                        onChange={(e) => setSingleEmployeeCode(e.target.value)}
-                        maxLength={40}
+                        placeholder="tuanla2@ncb-bank.vn"
+                        value={singleEmail}
+                        onChange={(e) => setSingleEmail(e.target.value)}
+                        maxLength={120}
                       />
                     </div>
                     <div className="field">
@@ -825,13 +838,13 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                 >
                   <div className="field">
                     <label className="field-label" htmlFor="admin-bulk-textarea">
-                      Mỗi dòng 1 người (Họ tên hoặc Họ tên | email@ncb-bank.vn | Mã NS, hỗ trợ copy từ Excel)
+                      Mỗi dòng 1 người (Họ tên hoặc Họ tên | email@gmail.com, hỗ trợ copy từ Excel)
                     </label>
                     <textarea
                       id="admin-bulk-textarea"
                       className="textarea"
                       placeholder={
-                        'Lê Anh Tuấn | tuanla2@ncb-bank.vn | 1.2024.A10734\nNguyễn Hoài Nam | namnh10@ncb-bank.vn | 1.2023.A09898'
+                        'Lê Anh Tuấn | tuanla90@gmail.com\nNguyễn Hoài Nam | namnh@gmail.com'
                       }
                       value={bulkText}
                       onChange={(e) => setBulkText(e.target.value)}
@@ -891,7 +904,7 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                   <thead>
                     <tr>
                       <th>Khách mời</th>
-                      <th>Email &amp; Mã NS</th>
+                      <th>Tài khoản Google (Gmail)</th>
                       <th>RSVP</th>
                       <th>Wishlist</th>
                       <th>Secret Santa</th>
@@ -908,30 +921,29 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                           {g.nickname && (
                             <div className="field-hint">{g.nickname}</div>
                           )}
-                        </td>
-                        <td>
-                          {g.email ? (
-                            <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+                          {g.email && (
+                            <div className="field-hint" style={{ fontSize: '0.78rem' }}>
                               {g.email}
                             </div>
-                          ) : (
-                            <span className="badge badge-danger">Chưa có email</span>
                           )}
-                          <div style={{ marginTop: '3px' }}>
-                            {g.employeeCode ? (
-                              <span className="badge badge-neutral">
-                                {g.employeeCode}
-                              </span>
-                            ) : g.hasPin ? (
+                        </td>
+                        <td>
+                          {g.googleEmail ? (
+                            <div>
                               <span className="badge badge-success">
-                                Đã đặt PIN 4 số
+                                {g.googleEmail}
                               </span>
-                            ) : (
-                              <span className="badge badge-warn">
-                                Dùng PIN lần đầu
-                              </span>
-                            )}
-                          </div>
+                              {g.googleName && (
+                                <div className="field-hint" style={{ marginTop: '2px' }}>
+                                  Google: {g.googleName}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="badge badge-neutral">
+                              Chưa liên kết Gmail
+                            </span>
+                          )}
                         </td>
                         <td>{RSVP_LABEL[g.rsvpStatus] || 'Chưa xác nhận'}</td>
                         <td>
@@ -977,23 +989,23 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                               onClick={() => {
                                 setEditingGuest(g);
                                 setEditName(g.name);
+                                setEditGoogleEmail(g.googleEmail || '');
                                 setEditEmail(g.email || '');
-                                setEditEmployeeCode(g.employeeCode || '');
                                 setEditNickname(g.nickname);
                               }}
                             >
                               Sửa
                             </button>
-                            {g.hasPin && (
+                            {g.isGoogleLinked && (
                               <button
                                 type="button"
-                                id={`admin-reset-pin-${g.id}`}
+                                id={`admin-unlink-google-${g.id}`}
                                 className="btn btn-outline btn-sm"
-                                onClick={() => handleResetPin(g)}
+                                onClick={() => handleUnlinkGoogle(g)}
                                 disabled={busyAction}
                               >
                                 <KeyRound size={13} />
-                                <span>Reset PIN</span>
+                                <span>Gỡ Gmail</span>
                               </button>
                             )}
                             {g.hasPicked && (
@@ -2166,8 +2178,21 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                 />
               </div>
               <div className="field">
+                <label className="field-label" htmlFor="edit-guest-google-email">
+                  Gmail đăng nhập Google (ví dụ: abc@gmail.com)
+                </label>
+                <input
+                  id="edit-guest-google-email"
+                  type="text"
+                  className="input"
+                  placeholder="tuanla90@gmail.com"
+                  value={editGoogleEmail}
+                  onChange={(e) => setEditGoogleEmail(e.target.value)}
+                />
+              </div>
+              <div className="field">
                 <label className="field-label" htmlFor="edit-guest-email">
-                  Email công ty (@ncb-bank.vn)
+                  Email nội bộ (@ncb-bank.vn)
                 </label>
                 <input
                   id="edit-guest-email"
@@ -2176,19 +2201,6 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                   placeholder="tuanla2@ncb-bank.vn"
                   value={editEmail}
                   onChange={(e) => setEditEmail(e.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label className="field-label" htmlFor="edit-guest-code">
-                  Mã nhân sự (để trống nếu dùng PIN 4 số)
-                </label>
-                <input
-                  id="edit-guest-code"
-                  type="text"
-                  className="input"
-                  placeholder="1.2024.A10734"
-                  value={editEmployeeCode}
-                  onChange={(e) => setEditEmployeeCode(e.target.value)}
                 />
               </div>
               <div className="field">

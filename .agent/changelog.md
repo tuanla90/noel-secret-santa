@@ -1,12 +1,9 @@
 # Agent Changelog
 
-## 2026-12-09 — Chuyển đổi xác thực sang Email `@ncb-bank.vn` & Mã nhân sự + Factory Reset
+## 2026-12-09 — Chuyển sang xác thực chính chủ Google OAuth 2.0 (Sign in with Google)
 
-- **`server/guestDirectory.js`** *(mới)*: Khởi tạo danh bạ chuẩn hóa cho 40 thành viên TT Data & AIML trích xuất từ `Trung tâm Dữ liệu và AIML.xlsx` (gồm Email `@ncb-bank.vn` và Mã nhân sự), hỗ trợ tự nối `@ncb-bank.vn` khi nhập username và phân tích cú pháp dán hàng loạt từ Excel.
-- **`server/db.js`**: Bổ sung cột `email` và `employee_code` vào bảng `guests`, tích hợp `migrateGuestsAuthColumns()` tự động nâng cấp và điền email/mã nhân sự cho SQLite hiện có mà không mất dữ liệu cũ, kèm hàm `factoryResetDatabase()`.
-- **`server/emailAuth.js`** *(mới)*: Xây dựng API `/api/auth/email/check`, `/api/auth/email/login` (đối chiếu cả mã nhân sự đầy đủ `1.2024.A10734` lẫn mã ngắn `A10734`, hỗ trợ PIN 4 số cá nhân cho 3 bạn TTS/CTV chưa có mã nhân sự, có rate limit chống dò mã) và `/api/admin/factory-reset`.
-- **`server/index.js`**: Kích hoạt xác thực Email NCB, khóa các endpoint chọn tên nhập PIN cũ (`/api/auth/setup-pin`, `/api/auth/login` trả về `403`), mở rộng CRUD khách mời trên `/admin` với trường `email` và `employeeCode`.
-- **`src/types.ts` & `src/api.ts`**: Cập nhật đầy đủ kiểu TypeScript nghiêm ngặt (không dùng `any`) và client API mới.
-- **`src/components/EmailLoginCard.tsx`** *(mới)* & **`src/components/SecretSantaSection.tsx`**: Thay thế lưới chọn tên nhập PIN cũ bằng thẻ đăng nhập Email `@ncb-bank.vn` + Mã nhân sự và bảng xem tiến độ Wishlist chỉ đọc.
-- **`src/components/AdminFactoryResetModal.tsx`** *(mới)* & **`src/components/AdminPage.tsx`**: Bổ sung quản lý Email & Mã nhân sự cho từng khách mời, hỗ trợ dán trực tiếp từ Excel và nút Factory Reset toàn bộ Database có xác nhận mật khẩu Admin.
-- **`server/test.mjs`**: Cập nhật và mở rộng kiểm thử tự động toàn diện cho đăng nhập Email + Mã nhân sự, auto-migration, ẩn email khỏi public API, Factory Reset và mô phỏng bốc thăm đủ 40 thành viên.
+- **`server/googleAuth.js`** *(mới)*: Xác thực chữ ký mật mã RS256 của Google ID Token qua chứng chỉ công khai Google JWKS bằng `node:crypto` thuần (không cài thêm thư viện ngoài); hỗ trợ khớp thẳng theo `google_sub` / `google_email` / `email` và luồng liên kết 1-1 cố định Gmail cá nhân ở lần đăng nhập đầu tiên, kèm API Admin quản lý `googleClientId`, bật/tắt tự liên kết và gỡ liên kết Gmail.
+- **`server/db.js`**: Nâng cấp tự động bảng `guests` (`google_email`, `google_sub`, `google_name`) và `event_settings` (`google_client_id`, `allow_google_self_link`); khi Factory Reset vẫn giữ nguyên `google_client_id` đã cấu hình.
+- **`server/index.js`**: Khóa toàn bộ các endpoint đăng nhập PIN và Mã nhân sự cũ (`403`), chỉ cho phép đăng nhập qua Google OAuth 2.0.
+- **`src/components/GoogleLoginCard.tsx`** *(mới)* & **`src/components/AdminGoogleSettingsPanel.tsx`** *(mới)*: Tích hợp nút **Sign in with Google** chuẩn Google Identity Services, giao diện chọn tên liên kết 1 lần minh bạch và bảng dán `Google Client ID` kèm hướng dẫn 4 bước ngay trên `/admin`.
+- **`server/test.mjs`**: Kiểm thử mật mã RS256 thật với cặp khóa RSA-2048, chống giả mạo token, chống chiếm tài khoản đã liên kết và mô phỏng 40 thành viên đăng nhập Google.

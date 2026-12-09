@@ -133,6 +133,7 @@ export function App() {
           <MilestoneAndInfo event={overview.event} />
           <SecretSantaSection
             eventTitle={overview.event.title}
+            googleClientId={overview.googleClientId || ''}
             guests={overview.guests}
             stats={overview.stats}
             hobbyOptions={overview.hobbyOptions}

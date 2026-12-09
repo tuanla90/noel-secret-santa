@@ -7,13 +7,14 @@ import type {
   PublicStats,
   SecretHintPublic,
 } from '../types';
-import { EmailLoginCard } from './EmailLoginCard';
+import { GoogleLoginCard } from './GoogleLoginCard';
 import { GuestProfileForm } from './GuestProfileForm';
 import { PickRecipientBoard } from './PickRecipientBoard';
 import { SecretMissionCard } from './SecretMissionCard';
 
 interface SecretSantaSectionProps {
   eventTitle: string;
+  googleClientId: string;
   guests: GuestPublicSummary[];
   stats: PublicStats;
   hobbyOptions: string[];
@@ -25,10 +26,11 @@ interface SecretSantaSectionProps {
 }
 
 /**
- * Khu vực trung tâm Wishlist & Secret Santa (đăng nhập qua Email @ncb-bank.vn + Mã nhân sự).
+ * Khu vực trung tâm Wishlist & Secret Santa (đăng nhập chính chủ qua Google Sign-In).
  */
 export function SecretSantaSection({
   eventTitle,
+  googleClientId,
   guests,
   stats,
   hobbyOptions,
@@ -79,6 +81,8 @@ export function SecretSantaSection({
     onMeChange(fresh);
   };
 
+  const verifiedMail = me?.guest.googleEmail || me?.guest.email || '';
+
   return (
     <section className="section santa-section" id="secret-santa">
       <div className="container">
@@ -86,8 +90,7 @@ export function SecretSantaSection({
           <p className="section-kicker">Góc Trao Quà Bí Mật</p>
           <h2 className="section-title">Wishlist &amp; Secret Santa</h2>
           <p className="section-desc">
-            Đăng nhập bằng Email công ty (@ncb-bank.vn) và Mã nhân sự để điền sở thích,
-            gợi ý món quà muốn nhận, lấy Mã ID dán hộp quà và thực hiện checklist Secret Santa.
+            Đăng nhập bằng tài khoản Google (Gmail) để điền sở thích, gợi ý món quà muốn nhận, lấy Mã ID dán hộp quà và thực hiện checklist Secret Santa.
           </p>
         </div>
 
@@ -112,7 +115,8 @@ export function SecretSantaSection({
         </div>
 
         {!me ? (
-          <EmailLoginCard
+          <GoogleLoginCard
+            googleClientId={googleClientId}
             guests={guests}
             onAuthenticated={handleAuthenticated}
           />
@@ -125,7 +129,7 @@ export function SecretSantaSection({
                   {me.guest.nickname ? ` (${me.guest.nickname})` : ''}!
                 </div>
                 <div className="workspace-sub">
-                  {me.guest.email ? `${me.guest.email} · ` : ''}
+                  {verifiedMail ? `${verifiedMail} · ` : ''}
                   {me.assignment
                     ? `Mã hộp quà của bạn: ${me.assignment.giftCode} · Có thể cập nhật wishlist bất cứ lúc nào.`
                     : 'Bạn chưa chọn người nhận quà · Có thể điền wishlist hoặc chọn ngay Secret Santa.'}

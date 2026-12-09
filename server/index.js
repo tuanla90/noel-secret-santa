@@ -12,6 +12,7 @@ import {
   formatEventRow,
   formatGuestPublicProfile,
   formatGuestSelfProfile,
+  getGoogleAuthConfig,
   getSharedHobbyOptions,
   normalizeGuestName,
 } from './db.js';
@@ -25,7 +26,7 @@ import {
   setAdminSessionCookie,
   verifyToken,
 } from './auth.js';
-import { registerEmailAuthRoutes } from './emailAuth.js';
+import { registerGoogleAuthRoutes } from './googleAuth.js';
 import {
   findDirectoryEntryByName,
   isValidEmailFormat,
@@ -251,38 +252,39 @@ export function createApp(options = {}) {
       ).length,
     };
 
+    const { googleClientId } = getGoogleAuthConfig(db);
+
     res.json({
       event,
       guests,
       stats,
       hobbyOptions: getSharedHobbyOptions(db),
       hints: getPublicHints(db),
+      googleClientId,
     });
   });
 
-  // --- Guest Auth (Email @ncb-bank.vn + Employee Code) ---
-  registerEmailAuthRoutes({
+  // --- Guest Auth (Google OAuth 2.0 / Google Identity Services) ---
+  registerGoogleAuthRoutes({
     app,
     db,
     sessionSecret,
     adminPassword,
     buildMePayload,
     requireAdmin,
+    verifyGoogleToken: options.verifyGoogleToken,
   });
 
-  app.post('/api/auth/setup-pin', (_req, res) => {
-    return res.status(403).json({
+  const legacyBlockedHandler = (_req, res) =>
+    res.status(403).json({
       error:
-        'Hệ thống đã chuyển sang đăng nhập bằng Email @ncb-bank.vn. Vui lòng đăng nhập bằng Email công ty của bạn.',
+        'Hệ thống chỉ cho phép đăng nhập chính chủ qua tài khoản Google (Sign in with Google).',
     });
-  });
 
-  app.post('/api/auth/login', (_req, res) => {
-    return res.status(403).json({
-      error:
-        'Hệ thống đã chuyển sang đăng nhập bằng Email @ncb-bank.vn. Vui lòng đăng nhập bằng Email công ty của bạn.',
-    });
-  });
+  app.post('/api/auth/setup-pin', legacyBlockedHandler);
+  app.post('/api/auth/login', legacyBlockedHandler);
+  app.post('/api/auth/email/check', legacyBlockedHandler);
+  app.post('/api/auth/email/login', legacyBlockedHandler);
 
   app.post('/api/auth/logout', (_req, res) => {
     clearGuestSessionCookie(res);
@@ -585,10 +587,16 @@ export function createApp(options = {}) {
       const hasPicked = giverDropMap.has(gHmac);
       const gCab = cabinetByGuest.get(profile.id) || [];
       const approvedCab = gCab.filter((c) => c.admin_status === 'approved');
+      const googleEmail = String(row.google_email || '');
+      const googleSub = String(row.google_sub || '');
+      const isGoogleLinked = Boolean(googleEmail || googleSub);
       return {
         id: profile.id,
         name: profile.name,
         email: String(row.email || ''),
+        googleEmail,
+        googleName: String(row.google_name || ''),
+        isGoogleLinked,
         employeeCode: String(row.employee_code || ''),
         nickname: profile.nickname,
         rsvpStatus: profile.rsvpStatus,
@@ -610,7 +618,8 @@ export function createApp(options = {}) {
     const stats = {
       totalGuests: guests.length,
       totalActive: activeGuests.length,
-      pinSetCount: activeGuests.filter((g) => g.hasPin || Boolean(g.employeeCode)).length,
+      pinSetCount: activeGuests.filter((g) => g.isGoogleLinked).length,
+      googleLinkedCount: activeGuests.filter((g) => g.isGoogleLinked).length,
       emailConfiguredCount: activeGuests.filter((g) => Boolean(g.email)).length,
       withWishlistCount: activeGuests.filter((g) => g.hasWishlist).length,
       pickedCount: activeGuests.filter((g) => g.hasPicked).length,
@@ -626,6 +635,7 @@ export function createApp(options = {}) {
 
     res.json({
       event,
+      googleAuth: getGoogleAuthConfig(db),
       guests,
       stats,
       cabinetDeclarations: rawCabinetRows.map(formatCabinetDeclaration),
@@ -857,33 +867,43 @@ export function createApp(options = {}) {
             'DELETE FROM cabinet_declarations; DELETE FROM secret_hints; DELETE FROM assignments; DELETE FROM guests;'
           );
         }
-        const existingRows = db.prepare('SELECT name, email FROM guests').all();
+        const existingRows = db
+          .prepare('SELECT name, email, google_email FROM guests')
+          .all();
         const existingNorms = new Set(
           existingRows.map((r) => normalizeGuestName(r.name))
         );
         const existingEmails = new Set(
           existingRows.map((r) => normalizeNcbEmail(r.email)).filter(Boolean)
         );
+        const existingGoogleEmails = new Set(
+          existingRows
+            .map((r) => String(r.google_email || '').trim().toLowerCase())
+            .filter(Boolean)
+        );
 
         const insertStmt = db.prepare(`
-          INSERT INTO guests (name, email, employee_code, nickname, pin_hash, rsvp_status, hobbies_tags_json, hobbies_note, wishlist_json, dislikes, active, created_at, updated_at)
-          VALUES (?, ?, ?, '', NULL, 'pending', '[]', '', '[]', '', 1, ?, ?)
+          INSERT INTO guests (name, email, google_email, employee_code, nickname, pin_hash, rsvp_status, hobbies_tags_json, hobbies_note, wishlist_json, dislikes, active, created_at, updated_at)
+          VALUES (?, ?, ?, ?, '', NULL, 'pending', '[]', '', '[]', '', 1, ?, ?)
         `);
 
         let addedCount = 0;
         let skippedCount = 0;
         for (const item of cleaned) {
           const norm = normalizeGuestName(item.name);
+          const gMail = String(item.googleEmail || '').trim().toLowerCase();
           if (
             existingNorms.has(norm) ||
-            (item.email && existingEmails.has(item.email))
+            (item.email && existingEmails.has(item.email)) ||
+            (gMail && existingGoogleEmails.has(gMail))
           ) {
             skippedCount += 1;
             continue;
           }
           existingNorms.add(norm);
           if (item.email) existingEmails.add(item.email);
-          insertStmt.run(item.name, item.email, item.employeeCode, now, now);
+          if (gMail) existingGoogleEmails.add(gMail);
+          insertStmt.run(item.name, item.email, gMail, item.employeeCode, now, now);
           addedCount += 1;
         }
         db.exec('COMMIT');
@@ -915,6 +935,11 @@ export function createApp(options = {}) {
       return res.status(400).json({ error: 'Định dạng Email không hợp lệ.' });
     }
 
+    const googleEmail = String(b.googleEmail ?? '').trim().toLowerCase();
+    if (googleEmail && !isValidEmailFormat(googleEmail)) {
+      return res.status(400).json({ error: 'Định dạng Email Google không hợp lệ.' });
+    }
+
     const rawCode = String(b.employeeCode ?? '').trim();
     const employeeCode = rawCode
       ? normalizeEmployeeCode(rawCode).slice(0, 40)
@@ -923,7 +948,9 @@ export function createApp(options = {}) {
         : '';
 
     const norm = normalizeGuestName(name);
-    const allGuests = db.prepare('SELECT id, name, email FROM guests').all();
+    const allGuests = db
+      .prepare('SELECT id, name, email, google_email FROM guests')
+      .all();
     const existing = allGuests.find((r) => normalizeGuestName(r.name) === norm);
     if (existing) {
       return res.status(409).json({ error: `Khách mời "${name}" đã có trong danh sách.` });
@@ -933,17 +960,32 @@ export function createApp(options = {}) {
         error: `Email "${email}" đã được gắn cho một thành viên khác.`,
       });
     }
+    if (
+      googleEmail &&
+      allGuests.some(
+        (r) => String(r.google_email || '').trim().toLowerCase() === googleEmail
+      )
+    ) {
+      return res.status(409).json({
+        error: `Gmail "${googleEmail}" đã được gắn cho một thành viên khác.`,
+      });
+    }
 
     const info = db
       .prepare(`
-        INSERT INTO guests (name, email, employee_code, nickname, pin_hash, rsvp_status, hobbies_tags_json, hobbies_note, wishlist_json, dislikes, active, created_at, updated_at)
-        VALUES (?, ?, ?, ?, NULL, 'pending', '[]', '', '[]', '', 1, ?, ?)
+        INSERT INTO guests (name, email, google_email, employee_code, nickname, pin_hash, rsvp_status, hobbies_tags_json, hobbies_note, wishlist_json, dislikes, active, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, NULL, 'pending', '[]', '', '[]', '', 1, ?, ?)
       `)
-      .run(name, email, employeeCode, nickname, now, now);
+      .run(name, email, googleEmail, employeeCode, nickname, now, now);
 
-    return res
-      .status(201)
-      .json({ id: Number(info.lastInsertRowid), name, email, employeeCode, nickname });
+    return res.status(201).json({
+      id: Number(info.lastInsertRowid),
+      name,
+      email,
+      googleEmail,
+      employeeCode,
+      nickname,
+    });
   });
 
   app.put('/api/admin/guests/:id', requireAdmin, (req, res) => {
@@ -976,6 +1018,19 @@ export function createApp(options = {}) {
     if (email && !isValidEmailFormat(email)) {
       return res.status(400).json({ error: 'Định dạng Email không hợp lệ.' });
     }
+    const googleEmail =
+      typeof b.googleEmail === 'string'
+        ? b.googleEmail.trim().toLowerCase()
+        : String(existing.google_email || '');
+    if (googleEmail && !isValidEmailFormat(googleEmail)) {
+      return res.status(400).json({ error: 'Định dạng Email Google không hợp lệ.' });
+    }
+    const prevGoogleEmail = String(existing.google_email || '').trim().toLowerCase();
+    const nextGoogleSub =
+      googleEmail !== prevGoogleEmail ? '' : String(existing.google_sub || '');
+    const nextGoogleName =
+      googleEmail !== prevGoogleEmail ? '' : String(existing.google_name || '');
+
     const employeeCode =
       typeof b.employeeCode === 'string'
         ? normalizeEmployeeCode(b.employeeCode).slice(0, 40)
@@ -984,7 +1039,7 @@ export function createApp(options = {}) {
 
     const norm = normalizeGuestName(name);
     const otherGuests = db
-      .prepare('SELECT id, name, email FROM guests WHERE id != ?')
+      .prepare('SELECT id, name, email, google_email FROM guests WHERE id != ?')
       .all(id);
     const conflict = otherGuests.find((r) => normalizeGuestName(r.name) === norm);
     if (conflict) {
@@ -993,6 +1048,16 @@ export function createApp(options = {}) {
     if (email && otherGuests.some((r) => normalizeNcbEmail(r.email) === email)) {
       return res.status(409).json({
         error: `Email "${email}" bị trùng với một thành viên khác.`,
+      });
+    }
+    if (
+      googleEmail &&
+      otherGuests.some(
+        (r) => String(r.google_email || '').trim().toLowerCase() === googleEmail
+      )
+    ) {
+      return res.status(409).json({
+        error: `Gmail "${googleEmail}" bị trùng với một thành viên khác.`,
       });
     }
 
@@ -1012,8 +1077,19 @@ export function createApp(options = {}) {
 
     const now = new Date().toISOString();
     db.prepare(
-      'UPDATE guests SET name = ?, email = ?, employee_code = ?, nickname = ?, active = ?, updated_at = ? WHERE id = ?'
-    ).run(name, email, employeeCode, nickname, active, now, id);
+      'UPDATE guests SET name = ?, email = ?, google_email = ?, google_sub = ?, google_name = ?, employee_code = ?, nickname = ?, active = ?, updated_at = ? WHERE id = ?'
+    ).run(
+      name,
+      email,
+      googleEmail,
+      nextGoogleSub,
+      nextGoogleName,
+      employeeCode,
+      nickname,
+      active,
+      now,
+      id
+    );
 
     return res.json({ ok: true });
   });

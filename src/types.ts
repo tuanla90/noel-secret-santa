@@ -51,6 +51,7 @@ export interface GuestProfile {
   id: number;
   name: string;
   email?: string;
+  googleEmail?: string;
   nickname: string;
   rsvpStatus: RsvpStatus;
   hobbiesTags: string[];
@@ -62,13 +63,32 @@ export interface GuestProfile {
   updatedAt: string;
 }
 
-export type GuestEmailAuthMode = 'employee_code' | 'pin_login' | 'pin_setup';
-
-export interface EmailAuthCheckResponse {
-  email: string;
-  guestName: string;
-  authMode: GuestEmailAuthMode;
+export interface GoogleAuthConfig {
+  googleClientId: string;
+  clientIdSource: 'env' | 'db' | 'none';
+  allowGoogleSelfLink: boolean;
 }
+
+export interface GoogleUnlinkedGuestOption {
+  id: number;
+  name: string;
+  nickname: string;
+}
+
+export type GoogleLoginResponse =
+  | {
+      status: 'authenticated';
+      me: MePayload;
+    }
+  | {
+      status: 'needs_link';
+      linkToken: string;
+      googleProfile: {
+        email: string;
+        name: string;
+      };
+      availableGuests: GoogleUnlinkedGuestOption[];
+    };
 
 export interface PublicStats {
   totalActive: number;
@@ -99,6 +119,7 @@ export interface PublicOverviewResponse {
   stats: PublicStats;
   hobbyOptions: string[];
   hints: SecretHintPublic[];
+  googleClientId: string;
 }
 
 export interface ChecklistState {
@@ -163,6 +184,9 @@ export interface AdminGuestRow {
   id: number;
   name: string;
   email: string;
+  googleEmail: string;
+  googleName: string;
+  isGoogleLinked: boolean;
   employeeCode: string;
   nickname: string;
   rsvpStatus: RsvpStatus;
@@ -183,6 +207,7 @@ export interface AdminStats {
   totalGuests: number;
   totalActive: number;
   pinSetCount: number;
+  googleLinkedCount?: number;
   emailConfiguredCount?: number;
   withWishlistCount: number;
   pickedCount: number;
@@ -196,6 +221,7 @@ export interface AdminStats {
 
 export interface AdminDashboardResponse {
   event: EventSettings;
+  googleAuth: GoogleAuthConfig;
   guests: AdminGuestRow[];
   stats: AdminStats;
   cabinetDeclarations: CabinetDeclarationItem[];
