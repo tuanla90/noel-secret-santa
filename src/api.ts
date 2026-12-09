@@ -6,6 +6,7 @@ import type {
   CabinetAdminStatus,
   CabinetDeclarationItem,
   ChecklistState,
+  EmailAuthCheckResponse,
   EventSettings,
   GiftLookupResult,
   MePayload,
@@ -52,17 +53,21 @@ export const api = {
     return apiFetch('/api/public/overview');
   },
 
-  setupPin(guestId: number, pin: string): Promise<MePayload> {
-    return apiFetch('/api/auth/setup-pin', {
+  checkEmailAuth(email: string): Promise<EmailAuthCheckResponse> {
+    return apiFetch('/api/auth/email/check', {
       method: 'POST',
-      body: JSON.stringify({ guestId, pin }),
+      body: JSON.stringify({ email }),
     });
   },
 
-  loginGuest(guestId: number, pin: string): Promise<MePayload> {
-    return apiFetch('/api/auth/login', {
+  loginWithEmail(payload: {
+    email: string;
+    credential: string;
+    confirmPin?: string;
+  }): Promise<MePayload> {
+    return apiFetch('/api/auth/email/login', {
       method: 'POST',
-      body: JSON.stringify({ guestId, pin }),
+      body: JSON.stringify(payload),
     });
   },
 
@@ -170,10 +175,15 @@ export const api = {
     });
   },
 
-  addSingleGuest(name: string, nickname: string): Promise<{ id: number }> {
+  addSingleGuest(payload: {
+    name: string;
+    nickname: string;
+    email?: string;
+    employeeCode?: string;
+  }): Promise<{ id: number }> {
     return apiFetch('/api/admin/guests', {
       method: 'POST',
-      body: JSON.stringify({ name, nickname }),
+      body: JSON.stringify(payload),
     });
   },
 
@@ -189,7 +199,13 @@ export const api = {
 
   updateGuestAdmin(
     id: number,
-    payload: { name?: string; nickname?: string; active?: boolean }
+    payload: {
+      name?: string;
+      nickname?: string;
+      email?: string;
+      employeeCode?: string;
+      active?: boolean;
+    }
   ): Promise<{ ok: boolean }> {
     return apiFetch(`/api/admin/guests/${id}`, {
       method: 'PUT',
@@ -211,6 +227,13 @@ export const api = {
 
   resetAllPicks(): Promise<{ ok: boolean }> {
     return apiFetch('/api/admin/reset-all-picks', { method: 'POST' });
+  },
+
+  factoryResetDatabase(password: string): Promise<{ ok: boolean }> {
+    return apiFetch('/api/admin/factory-reset', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    });
   },
 
   revealPairings(password: string): Promise<{ pairings: AdminPairingRow[] }> {

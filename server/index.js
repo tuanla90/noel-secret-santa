@@ -11,6 +11,7 @@ import {
   formatCabinetDeclaration,
   formatEventRow,
   formatGuestPublicProfile,
+  formatGuestSelfProfile,
   getSharedHobbyOptions,
   normalizeGuestName,
 } from './db.js';
@@ -19,15 +20,19 @@ import {
   GUEST_COOKIE_NAME,
   clearAdminSessionCookie,
   clearGuestSessionCookie,
-  hashPin,
-  isValidPin,
   parseCookies,
   safeCompareText,
   setAdminSessionCookie,
-  setGuestSessionCookie,
-  verifyPin,
   verifyToken,
 } from './auth.js';
+import { registerEmailAuthRoutes } from './emailAuth.js';
+import {
+  findDirectoryEntryByName,
+  isValidEmailFormat,
+  normalizeEmployeeCode,
+  normalizeNcbEmail,
+  parseBulkGuestLine,
+} from './guestDirectory.js';
 import {
   SecretSantaError,
   claimRecipient,
@@ -163,7 +168,7 @@ export function createApp(options = {}) {
   }
 
   function buildMePayload(guestRow) {
-    const guest = formatGuestPublicProfile(guestRow);
+    const guest = formatGuestSelfProfile(guestRow);
     const assignment = getAssignmentForGiver(db, cryptoCtx, guest.id);
     const pool = assignment ? null : computeEligibleRecipients(db, cryptoCtx, guest.id);
     const giverHmac = cryptoCtx.blindIndex('giver', guest.id);
@@ -255,74 +260,28 @@ export function createApp(options = {}) {
     });
   });
 
-  // --- Guest Auth ---
-  app.post('/api/auth/setup-pin', (req, res) => {
-    const guestId = Number(req.body?.guestId);
-    const pin = String(req.body?.pin ?? '').trim();
-
-    if (!Number.isInteger(guestId) || guestId <= 0) {
-      return res.status(400).json({ error: 'Khách mời không hợp lệ.' });
-    }
-    if (!isValidPin(pin)) {
-      return res.status(400).json({ error: 'Mã PIN phải gồm đúng 4 chữ số (0–9).' });
-    }
-
-    const row = db
-      .prepare('SELECT * FROM guests WHERE id = ? AND active = 1')
-      .get(guestId);
-    if (!row) {
-      return res.status(404).json({ error: 'Không tìm thấy tên khách mời này.' });
-    }
-    if (row.pin_hash) {
-      return res.status(409).json({
-        error: 'Tài khoản này đã đặt mã PIN rồi. Hãy nhập mã PIN của bạn để đăng nhập.',
-      });
-    }
-
-    const newPinHash = hashPin(pin);
-    const now = new Date().toISOString();
-    db.prepare('UPDATE guests SET pin_hash = ?, updated_at = ? WHERE id = ?').run(
-      newPinHash,
-      now,
-      guestId
-    );
-
-    const updated = db.prepare('SELECT * FROM guests WHERE id = ?').get(guestId);
-    setGuestSessionCookie(res, guestId, sessionSecret);
-    return res.json(buildMePayload(updated));
+  // --- Guest Auth (Email @ncb-bank.vn + Employee Code) ---
+  registerEmailAuthRoutes({
+    app,
+    db,
+    sessionSecret,
+    adminPassword,
+    buildMePayload,
+    requireAdmin,
   });
 
-  app.post('/api/auth/login', (req, res) => {
-    const guestId = Number(req.body?.guestId);
-    const pin = String(req.body?.pin ?? '').trim();
+  app.post('/api/auth/setup-pin', (_req, res) => {
+    return res.status(403).json({
+      error:
+        'Hệ thống đã chuyển sang đăng nhập bằng Email @ncb-bank.vn. Vui lòng đăng nhập bằng Email công ty của bạn.',
+    });
+  });
 
-    if (!Number.isInteger(guestId) || guestId <= 0) {
-      return res.status(400).json({ error: 'Khách mời không hợp lệ.' });
-    }
-    if (!isValidPin(pin)) {
-      return res.status(400).json({ error: 'Mã PIN phải gồm đúng 4 chữ số.' });
-    }
-
-    const row = db
-      .prepare('SELECT * FROM guests WHERE id = ? AND active = 1')
-      .get(guestId);
-    if (!row) {
-      return res.status(404).json({ error: 'Không tìm thấy tên khách mời này.' });
-    }
-    if (!row.pin_hash) {
-      return res.status(409).json({
-        error: 'Tên này chưa đặt mã PIN. Hãy tạo mã PIN 4 số mới cho lần đầu tiên.',
-      });
-    }
-
-    if (!verifyPin(pin, row.pin_hash)) {
-      return res.status(401).json({
-        error: 'Mã PIN chưa đúng. Nếu bạn quên PIN, hãy nhắn chủ tiệc reset giúp nhé!',
-      });
-    }
-
-    setGuestSessionCookie(res, guestId, sessionSecret);
-    return res.json(buildMePayload(row));
+  app.post('/api/auth/login', (_req, res) => {
+    return res.status(403).json({
+      error:
+        'Hệ thống đã chuyển sang đăng nhập bằng Email @ncb-bank.vn. Vui lòng đăng nhập bằng Email công ty của bạn.',
+    });
   });
 
   app.post('/api/auth/logout', (_req, res) => {
@@ -629,6 +588,8 @@ export function createApp(options = {}) {
       return {
         id: profile.id,
         name: profile.name,
+        email: String(row.email || ''),
+        employeeCode: String(row.employee_code || ''),
         nickname: profile.nickname,
         rsvpStatus: profile.rsvpStatus,
         active: profile.active,
@@ -649,7 +610,8 @@ export function createApp(options = {}) {
     const stats = {
       totalGuests: guests.length,
       totalActive: activeGuests.length,
-      pinSetCount: activeGuests.filter((g) => g.hasPin).length,
+      pinSetCount: activeGuests.filter((g) => g.hasPin || Boolean(g.employeeCode)).length,
+      emailConfiguredCount: activeGuests.filter((g) => Boolean(g.email)).length,
       withWishlistCount: activeGuests.filter((g) => g.hasWishlist).length,
       pickedCount: activeGuests.filter((g) => g.hasPicked).length,
       droppedOffCount: activeGuests.filter((g) => g.giftDroppedOff).length,
@@ -865,15 +827,18 @@ export function createApp(options = {}) {
     if (Array.isArray(b.names)) {
       const replaceAll = Boolean(b.replaceAll);
       const cleaned = [];
-      const seen = new Set();
+      const seenNames = new Set();
+      const seenEmails = new Set();
 
       for (const raw of b.names) {
-        const displayName = String(raw ?? '').trim().replace(/\s+/g, ' ').slice(0, 60);
-        if (!displayName) continue;
-        const norm = normalizeGuestName(displayName);
-        if (seen.has(norm)) continue;
-        seen.add(norm);
-        cleaned.push(displayName);
+        const parsed = parseBulkGuestLine(raw);
+        if (!parsed) continue;
+        const normName = normalizeGuestName(parsed.name);
+        if (seenNames.has(normName)) continue;
+        if (parsed.email && seenEmails.has(parsed.email)) continue;
+        seenNames.add(normName);
+        if (parsed.email) seenEmails.add(parsed.email);
+        cleaned.push(parsed);
       }
 
       if (cleaned.length === 0) {
@@ -892,28 +857,33 @@ export function createApp(options = {}) {
             'DELETE FROM cabinet_declarations; DELETE FROM secret_hints; DELETE FROM assignments; DELETE FROM guests;'
           );
         }
+        const existingRows = db.prepare('SELECT name, email FROM guests').all();
         const existingNorms = new Set(
-          db
-            .prepare('SELECT name FROM guests')
-            .all()
-            .map((r) => normalizeGuestName(r.name))
+          existingRows.map((r) => normalizeGuestName(r.name))
+        );
+        const existingEmails = new Set(
+          existingRows.map((r) => normalizeNcbEmail(r.email)).filter(Boolean)
         );
 
         const insertStmt = db.prepare(`
-          INSERT INTO guests (name, nickname, pin_hash, rsvp_status, hobbies_tags_json, hobbies_note, wishlist_json, dislikes, active, created_at, updated_at)
-          VALUES (?, '', NULL, 'pending', '[]', '', '[]', '', 1, ?, ?)
+          INSERT INTO guests (name, email, employee_code, nickname, pin_hash, rsvp_status, hobbies_tags_json, hobbies_note, wishlist_json, dislikes, active, created_at, updated_at)
+          VALUES (?, ?, ?, '', NULL, 'pending', '[]', '', '[]', '', 1, ?, ?)
         `);
 
         let addedCount = 0;
         let skippedCount = 0;
-        for (const name of cleaned) {
-          const norm = normalizeGuestName(name);
-          if (existingNorms.has(norm)) {
+        for (const item of cleaned) {
+          const norm = normalizeGuestName(item.name);
+          if (
+            existingNorms.has(norm) ||
+            (item.email && existingEmails.has(item.email))
+          ) {
             skippedCount += 1;
             continue;
           }
           existingNorms.add(norm);
-          insertStmt.run(name, now, now);
+          if (item.email) existingEmails.add(item.email);
+          insertStmt.run(item.name, item.email, item.employeeCode, now, now);
           addedCount += 1;
         }
         db.exec('COMMIT');
@@ -934,24 +904,46 @@ export function createApp(options = {}) {
       return res.status(400).json({ error: 'Vui lòng nhập tên khách mời.' });
     }
 
-    const norm = normalizeGuestName(name);
-    const existing = db
-      .prepare('SELECT id, name FROM guests')
-      .all()
-      .find((r) => normalizeGuestName(r.name) === norm);
+    const matchedDir = findDirectoryEntryByName(name);
+    const rawEmail = String(b.email ?? '').trim();
+    const email = rawEmail
+      ? normalizeNcbEmail(rawEmail)
+      : matchedDir
+        ? matchedDir.email
+        : '';
+    if (email && !isValidEmailFormat(email)) {
+      return res.status(400).json({ error: 'Định dạng Email không hợp lệ.' });
+    }
 
+    const rawCode = String(b.employeeCode ?? '').trim();
+    const employeeCode = rawCode
+      ? normalizeEmployeeCode(rawCode).slice(0, 40)
+      : matchedDir
+        ? matchedDir.employeeCode
+        : '';
+
+    const norm = normalizeGuestName(name);
+    const allGuests = db.prepare('SELECT id, name, email FROM guests').all();
+    const existing = allGuests.find((r) => normalizeGuestName(r.name) === norm);
     if (existing) {
       return res.status(409).json({ error: `Khách mời "${name}" đã có trong danh sách.` });
+    }
+    if (email && allGuests.some((r) => normalizeNcbEmail(r.email) === email)) {
+      return res.status(409).json({
+        error: `Email "${email}" đã được gắn cho một thành viên khác.`,
+      });
     }
 
     const info = db
       .prepare(`
-        INSERT INTO guests (name, nickname, pin_hash, rsvp_status, hobbies_tags_json, hobbies_note, wishlist_json, dislikes, active, created_at, updated_at)
-        VALUES (?, ?, NULL, 'pending', '[]', '', '[]', '', 1, ?, ?)
+        INSERT INTO guests (name, email, employee_code, nickname, pin_hash, rsvp_status, hobbies_tags_json, hobbies_note, wishlist_json, dislikes, active, created_at, updated_at)
+        VALUES (?, ?, ?, ?, NULL, 'pending', '[]', '', '[]', '', 1, ?, ?)
       `)
-      .run(name, nickname, now, now);
+      .run(name, email, employeeCode, nickname, now, now);
 
-    return res.status(201).json({ id: Number(info.lastInsertRowid), name, nickname });
+    return res
+      .status(201)
+      .json({ id: Number(info.lastInsertRowid), name, email, employeeCode, nickname });
   });
 
   app.put('/api/admin/guests/:id', requireAdmin, (req, res) => {
@@ -975,15 +967,33 @@ export function createApp(options = {}) {
     }
     const nickname =
       typeof b.nickname === 'string' ? b.nickname.trim().slice(0, 60) : existing.nickname;
+    const email =
+      typeof b.email === 'string'
+        ? b.email.trim()
+          ? normalizeNcbEmail(b.email)
+          : ''
+        : String(existing.email || '');
+    if (email && !isValidEmailFormat(email)) {
+      return res.status(400).json({ error: 'Định dạng Email không hợp lệ.' });
+    }
+    const employeeCode =
+      typeof b.employeeCode === 'string'
+        ? normalizeEmployeeCode(b.employeeCode).slice(0, 40)
+        : String(existing.employee_code || '');
     const active = typeof b.active === 'boolean' ? (b.active ? 1 : 0) : existing.active;
 
     const norm = normalizeGuestName(name);
-    const conflict = db
-      .prepare('SELECT id, name FROM guests WHERE id != ?')
-      .all(id)
-      .find((r) => normalizeGuestName(r.name) === norm);
+    const otherGuests = db
+      .prepare('SELECT id, name, email FROM guests WHERE id != ?')
+      .all(id);
+    const conflict = otherGuests.find((r) => normalizeGuestName(r.name) === norm);
     if (conflict) {
       return res.status(409).json({ error: `Tên "${name}" bị trùng với khách khác.` });
+    }
+    if (email && otherGuests.some((r) => normalizeNcbEmail(r.email) === email)) {
+      return res.status(409).json({
+        error: `Email "${email}" bị trùng với một thành viên khác.`,
+      });
     }
 
     if (active === 0 && existing.active === 1) {
@@ -1002,8 +1012,8 @@ export function createApp(options = {}) {
 
     const now = new Date().toISOString();
     db.prepare(
-      'UPDATE guests SET name = ?, nickname = ?, active = ?, updated_at = ? WHERE id = ?'
-    ).run(name, nickname, active, now, id);
+      'UPDATE guests SET name = ?, email = ?, employee_code = ?, nickname = ?, active = ?, updated_at = ? WHERE id = ?'
+    ).run(name, email, employeeCode, nickname, active, now, id);
 
     return res.json({ ok: true });
   });

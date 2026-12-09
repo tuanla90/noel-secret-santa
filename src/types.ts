@@ -50,6 +50,7 @@ export interface GuestPublicSummary {
 export interface GuestProfile {
   id: number;
   name: string;
+  email?: string;
   nickname: string;
   rsvpStatus: RsvpStatus;
   hobbiesTags: string[];
@@ -59,6 +60,14 @@ export interface GuestProfile {
   hasWishlist: boolean;
   active: boolean;
   updatedAt: string;
+}
+
+export type GuestEmailAuthMode = 'employee_code' | 'pin_login' | 'pin_setup';
+
+export interface EmailAuthCheckResponse {
+  email: string;
+  guestName: string;
+  authMode: GuestEmailAuthMode;
 }
 
 export interface PublicStats {
@@ -153,6 +162,8 @@ export interface MePayload {
 export interface AdminGuestRow {
   id: number;
   name: string;
+  email: string;
+  employeeCode: string;
   nickname: string;
   rsvpStatus: RsvpStatus;
   active: boolean;
@@ -172,6 +183,7 @@ export interface AdminStats {
   totalGuests: number;
   totalActive: number;
   pinSetCount: number;
+  emailConfiguredCount?: number;
   withWishlistCount: number;
   pickedCount: number;
   droppedOffCount: number;

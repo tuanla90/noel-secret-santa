@@ -39,6 +39,7 @@ import type {
   GiftLookupResult,
 } from '../types';
 import { matchesSearchQuery } from '../utils/text';
+import { AdminFactoryResetModal } from './AdminFactoryResetModal';
 
 interface AdminPageProps {
   onEventUpdated: () => Promise<void>;
@@ -124,6 +125,8 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
 
   // Guest add & bulk import state
   const [singleName, setSingleName] = useState('');
+  const [singleEmail, setSingleEmail] = useState('');
+  const [singleEmployeeCode, setSingleEmployeeCode] = useState('');
   const [singleNickname, setSingleNickname] = useState('');
   const [bulkText, setBulkText] = useState('');
   const [bulkReplaceAll, setBulkReplaceAll] = useState(false);
@@ -132,6 +135,8 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
   // Edit guest modal
   const [editingGuest, setEditingGuest] = useState<AdminGuestRow | null>(null);
   const [editName, setEditName] = useState('');
+  const [editEmail, setEditEmail] = useState('');
+  const [editEmployeeCode, setEditEmployeeCode] = useState('');
   const [editNickname, setEditNickname] = useState('');
 
   // Reveal pairings modal
@@ -140,8 +145,9 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
   const [revealError, setRevealError] = useState('');
   const [pairings, setPairings] = useState<AdminPairingRow[] | null>(null);
 
-  // Confirm reset all picks
+  // Confirm reset all picks & factory reset
   const [confirmResetAll, setConfirmResetAll] = useState(false);
+  const [showFactoryResetModal, setShowFactoryResetModal] = useState(false);
 
   // Event & Milestones drafts
   const [eventDraft, setEventDraft] = useState<EventSettings | null>(null);
@@ -299,8 +305,15 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
     setBusyAction(true);
     setFeedback(null);
     try {
-      await api.addSingleGuest(singleName.trim(), singleNickname.trim());
+      await api.addSingleGuest({
+        name: singleName.trim(),
+        nickname: singleNickname.trim(),
+        email: singleEmail.trim(),
+        employeeCode: singleEmployeeCode.trim(),
+      });
       setSingleName('');
+      setSingleEmail('');
+      setSingleEmployeeCode('');
       setSingleNickname('');
       await loadDashboard();
       await onEventUpdated();
@@ -350,6 +363,8 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
     try {
       await api.updateGuestAdmin(editingGuest.id, {
         name: editName.trim(),
+        email: editEmail.trim(),
+        employeeCode: editEmployeeCode.trim(),
         nickname: editNickname.trim(),
       });
       setEditingGuest(null);
@@ -706,7 +721,13 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
 
       {activeTab === 'guests' && (() => {
         const filteredAdminGuests = dashboard.guests.filter((g) =>
-          matchesSearchQuery(guestSearch, g.name, g.nickname)
+          matchesSearchQuery(
+            guestSearch,
+            g.name,
+            g.nickname,
+            g.email,
+            g.employeeCode
+          )
         );
         return (
           <div>
@@ -740,18 +761,48 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                     />
                   </div>
                   <div className="field">
-                    <label className="field-label" htmlFor="admin-add-nickname">
-                      Biệt danh (tùy chọn)
+                    <label className="field-label" htmlFor="admin-add-email">
+                      Email @ncb-bank.vn
                     </label>
                     <input
-                      id="admin-add-nickname"
+                      id="admin-add-email"
                       type="text"
                       className="input"
-                      placeholder="Ví dụ: Thảo Bơ"
-                      value={singleNickname}
-                      onChange={(e) => setSingleNickname(e.target.value)}
-                      maxLength={60}
+                      placeholder="Ví dụ: tuanla2@ncb-bank.vn"
+                      value={singleEmail}
+                      onChange={(e) => setSingleEmail(e.target.value)}
+                      maxLength={120}
                     />
+                  </div>
+                  <div className="form-row-2">
+                    <div className="field">
+                      <label className="field-label" htmlFor="admin-add-code">
+                        Mã nhân sự (tùy chọn)
+                      </label>
+                      <input
+                        id="admin-add-code"
+                        type="text"
+                        className="input"
+                        placeholder="1.2024.A10734"
+                        value={singleEmployeeCode}
+                        onChange={(e) => setSingleEmployeeCode(e.target.value)}
+                        maxLength={40}
+                      />
+                    </div>
+                    <div className="field">
+                      <label className="field-label" htmlFor="admin-add-nickname">
+                        Biệt danh (tùy chọn)
+                      </label>
+                      <input
+                        id="admin-add-nickname"
+                        type="text"
+                        className="input"
+                        placeholder="Ví dụ: Thảo Bơ"
+                        value={singleNickname}
+                        onChange={(e) => setSingleNickname(e.target.value)}
+                        maxLength={60}
+                      />
+                    </div>
                   </div>
                   <button
                     type="submit"
@@ -774,12 +825,14 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                 >
                   <div className="field">
                     <label className="field-label" htmlFor="admin-bulk-textarea">
-                      Mỗi dòng một tên khách mời
+                      Mỗi dòng 1 người (Họ tên hoặc Họ tên | email@ncb-bank.vn | Mã NS, hỗ trợ copy từ Excel)
                     </label>
                     <textarea
                       id="admin-bulk-textarea"
                       className="textarea"
-                      placeholder={'Minh Tú\nHoàng Long\nLan Anh\nTrung Kiên'}
+                      placeholder={
+                        'Lê Anh Tuấn | tuanla2@ncb-bank.vn | 1.2024.A10734\nNguyễn Hoài Nam | namnh10@ncb-bank.vn | 1.2023.A09898'
+                      }
                       value={bulkText}
                       onChange={(e) => setBulkText(e.target.value)}
                       style={{ minHeight: '104px' }}
@@ -838,7 +891,7 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                   <thead>
                     <tr>
                       <th>Khách mời</th>
-                      <th>Mã PIN</th>
+                      <th>Email &amp; Mã NS</th>
                       <th>RSVP</th>
                       <th>Wishlist</th>
                       <th>Secret Santa</th>
@@ -857,11 +910,28 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                           )}
                         </td>
                         <td>
-                          {g.hasPin ? (
-                            <span className="badge badge-success">Đã đặt PIN</span>
+                          {g.email ? (
+                            <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+                              {g.email}
+                            </div>
                           ) : (
-                            <span className="badge badge-neutral">Chưa đặt</span>
+                            <span className="badge badge-danger">Chưa có email</span>
                           )}
+                          <div style={{ marginTop: '3px' }}>
+                            {g.employeeCode ? (
+                              <span className="badge badge-neutral">
+                                {g.employeeCode}
+                              </span>
+                            ) : g.hasPin ? (
+                              <span className="badge badge-success">
+                                Đã đặt PIN 4 số
+                              </span>
+                            ) : (
+                              <span className="badge badge-warn">
+                                Dùng PIN lần đầu
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td>{RSVP_LABEL[g.rsvpStatus] || 'Chưa xác nhận'}</td>
                         <td>
@@ -907,6 +977,8 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                               onClick={() => {
                                 setEditingGuest(g);
                                 setEditName(g.name);
+                                setEditEmail(g.email || '');
+                                setEditEmployeeCode(g.employeeCode || '');
                                 setEditNickname(g.nickname);
                               }}
                             >
@@ -983,6 +1055,16 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                 >
                   <RotateCcw size={16} />
                   <span>Reset toàn bộ lượt chọn Secret Santa</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="admin-factory-reset-btn"
+                  className="btn btn-danger"
+                  onClick={() => setShowFactoryResetModal(true)}
+                >
+                  <RotateCcw size={16} />
+                  <span>Khôi phục gốc toàn bộ Database (Factory Reset)</span>
                 </button>
               </div>
 
@@ -2084,6 +2166,32 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                 />
               </div>
               <div className="field">
+                <label className="field-label" htmlFor="edit-guest-email">
+                  Email công ty (@ncb-bank.vn)
+                </label>
+                <input
+                  id="edit-guest-email"
+                  type="text"
+                  className="input"
+                  placeholder="tuanla2@ncb-bank.vn"
+                  value={editEmail}
+                  onChange={(e) => setEditEmail(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="edit-guest-code">
+                  Mã nhân sự (để trống nếu dùng PIN 4 số)
+                </label>
+                <input
+                  id="edit-guest-code"
+                  type="text"
+                  className="input"
+                  placeholder="1.2024.A10734"
+                  value={editEmployeeCode}
+                  onChange={(e) => setEditEmployeeCode(e.target.value)}
+                />
+              </div>
+              <div className="field">
                 <label className="field-label" htmlFor="edit-guest-nick">
                   Biệt danh
                 </label>
@@ -2197,6 +2305,20 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
           </div>
         </div>
       )}
+
+      <AdminFactoryResetModal
+        open={showFactoryResetModal}
+        onClose={() => setShowFactoryResetModal(false)}
+        onResetCompleted={async () => {
+          setPairings(null);
+          setLookupResult(null);
+          await loadDashboard();
+          await onEventUpdated();
+          showSuccess(
+            'Đã khôi phục toàn bộ cơ sở dữ liệu về mặc định 40 thành viên TT Data & AIML.'
+          );
+        }}
+      />
 
       {/* Zoom Photo Lightbox */}
       {zoomPhoto && (

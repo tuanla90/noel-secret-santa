@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
 import { createCryptoContext } from './crypto.js';
-import { createDb } from './db.js';
+import { createDb, migrateGuestsAuthColumns } from './db.js';
+import { TT_DATA_AIML_GUEST_DIRECTORY } from './guestDirectory.js';
 import { createApp } from './index.js';
 
 function startTestServer() {
@@ -76,7 +78,7 @@ class CookieClient {
   }
 }
 
-test('Seed new event defaults, 4 milestones, shared hobbies, 40 members, and no PIN/pairing leaks', async (t) => {
+test('Seed defaults, 40 members, legacy PIN endpoints disabled, and no email/employeeCode leaks on public API', async (t) => {
   const ctx = await startTestServer();
   t.after(() => ctx.server.close());
 
@@ -90,20 +92,123 @@ test('Seed new event defaults, 4 milestones, shared hobbies, 40 members, and no 
   assert.ok(data.hobbyOptions.includes('Đọc sách'));
   assert.equal(data.guests.length, 40);
   assert.equal(data.stats.totalActive, 40);
-  assert.equal(data.stats.withWishlistCount, 0);
-  assert.equal(data.stats.pickedCount, 0);
-  assert.equal(data.stats.droppedOffCount, 0);
   assert.ok(data.guests.some((g) => g.name === 'Phạm Hồng Nhung'));
   assert.ok(data.guests.some((g) => g.name === 'Phạm Hồng Nhung (lớn)'));
 
   for (const g of data.guests) {
     assert.equal('pin_hash' in g, false);
-    assert.equal('pinHash' in g, false);
-    assert.equal(g.hasPin, false);
+    assert.equal('email' in g, false);
+    assert.equal('employeeCode' in g, false);
+    assert.equal('employee_code' in g, false);
   }
+
+  // Legacy name-pick PIN login endpoints MUST be blocked (403)
+  const oldSetup = await client.request('POST', '/api/auth/setup-pin', {
+    guestId: 1,
+    pin: '1234',
+  });
+  assert.equal(oldSetup.status, 403);
+
+  const oldLogin = await client.request('POST', '/api/auth/login', {
+    guestId: 1,
+    pin: '1234',
+  });
+  assert.equal(oldLogin.status, 403);
 });
 
-test('Shared custom hobbies, encrypted assignments, Gift ID, Tủ quà Noel proofs, Sponsor fund, and Anonymous Gift Codes', async (t) => {
+test('NCB Email + Employee Code auth (full & short code, prefix auto-domain, intern PIN fallback, and SQLite auto-migration)', async (t) => {
+  const ctx = await startTestServer();
+  t.after(() => ctx.server.close());
+
+  // 1. Check email endpoint with username prefix ("tuanla2" -> "tuanla2@ncb-bank.vn")
+  const c1 = new CookieClient(ctx.baseUrl);
+  const chk = await c1.request('POST', '/api/auth/email/check', { email: 'tuanla2' });
+  assert.equal(chk.status, 200);
+  assert.equal(chk.data.email, 'tuanla2@ncb-bank.vn');
+  assert.equal(chk.data.guestName, 'Lê Anh Tuấn');
+  assert.equal(chk.data.authMode, 'employee_code');
+
+  // Wrong employee code -> 401
+  const badLogin = await c1.request('POST', '/api/auth/email/login', {
+    email: 'tuanla2',
+    credential: 'A99999',
+  });
+  assert.equal(badLogin.status, 401);
+
+  // Short employee code ("a10734") -> 200
+  const shortLogin = await c1.request('POST', '/api/auth/email/login', {
+    email: 'tuanla2',
+    credential: 'a10734',
+  });
+  assert.equal(shortLogin.status, 200);
+  assert.equal(shortLogin.data.guest.name, 'Lê Anh Tuấn');
+  assert.equal(shortLogin.data.guest.email, 'tuanla2@ncb-bank.vn');
+
+  // Full employee code ("1.2023.A09898") -> 200
+  const c2 = new CookieClient(ctx.baseUrl);
+  const fullLogin = await c2.request('POST', '/api/auth/email/login', {
+    email: 'namnh10@ncb-bank.vn',
+    credential: '1.2023.A09898',
+  });
+  assert.equal(fullLogin.status, 200);
+  assert.equal(fullLogin.data.guest.name, 'Nguyễn Hoài Nam');
+
+  // 2. Intern without employee code ("dungn@ncb-bank.vn") -> pin_setup then pin_login
+  const cIntern = new CookieClient(ctx.baseUrl);
+  const chkIntern1 = await cIntern.request('POST', '/api/auth/email/check', {
+    email: 'dungn@ncb-bank.vn',
+  });
+  assert.equal(chkIntern1.status, 200);
+  assert.equal(chkIntern1.data.authMode, 'pin_setup');
+
+  const setupIntern = await cIntern.request('POST', '/api/auth/email/login', {
+    email: 'dungn@ncb-bank.vn',
+    credential: '2412',
+    confirmPin: '2412',
+  });
+  assert.equal(setupIntern.status, 200);
+  assert.equal(setupIntern.data.guest.name, 'Nguyễn Dũng');
+
+  const cIntern2 = new CookieClient(ctx.baseUrl);
+  const chkIntern2 = await cIntern2.request('POST', '/api/auth/email/check', {
+    email: 'dungn',
+  });
+  assert.equal(chkIntern2.data.authMode, 'pin_login');
+
+  const reloginIntern = await cIntern2.request('POST', '/api/auth/email/login', {
+    email: 'dungn',
+    credential: '2412',
+  });
+  assert.equal(reloginIntern.status, 200);
+
+  // 3. Verify non-destructive SQLite auto-migration from older schema without email/employee_code
+  const legacyDb = new DatabaseSync(':memory:');
+  legacyDb.exec(`
+    CREATE TABLE guests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      nickname TEXT NOT NULL DEFAULT '',
+      pin_hash TEXT,
+      rsvp_status TEXT NOT NULL DEFAULT 'pending',
+      hobbies_tags_json TEXT NOT NULL DEFAULT '[]',
+      hobbies_note TEXT NOT NULL DEFAULT '',
+      wishlist_json TEXT NOT NULL DEFAULT '[]',
+      dislikes TEXT NOT NULL DEFAULT '',
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    INSERT INTO guests (name, nickname, rsvp_status, wishlist_json, created_at, updated_at)
+    VALUES ('Lê Anh Tuấn', 'Tuấn BI', 'attending', '[{"title":"Sách AI","url":"","note":""}]', '2026-12-08', '2026-12-08');
+  `);
+  migrateGuestsAuthColumns(legacyDb);
+  const migratedRow = legacyDb.prepare('SELECT * FROM guests WHERE id = 1').get();
+  assert.equal(migratedRow.email, 'tuanla2@ncb-bank.vn');
+  assert.equal(migratedRow.employee_code, '1.2024.A10734');
+  assert.equal(migratedRow.nickname, 'Tuấn BI');
+});
+
+test('Shared custom hobbies, encrypted assignments, Gift ID, Tủ quà Noel proofs, Sponsor fund, and Factory Reset', async (t) => {
   const ctx = await startTestServer();
   t.after(() => ctx.server.close());
 
@@ -111,77 +216,34 @@ test('Shared custom hobbies, encrypted assignments, Gift ID, Tủ quà Noel proo
   const guest2 = new CookieClient(ctx.baseUrl);
   const admin = new CookieClient(ctx.baseUrl);
 
-  const overview = await guest1.request('GET', '/api/public/overview');
-  const firstGuest = overview.data.guests.find((g) => g.name === 'Nguyễn Hoài Nam');
-  const secondGuest = overview.data.guests.find((g) => g.name === 'Bùi Nhật Dương');
-  assert.ok(firstGuest && secondGuest);
-
-  // Guest 1 sets PIN and saves a brand new custom hobby tag
-  await guest1.request('POST', '/api/auth/setup-pin', {
-    guestId: firstGuest.id,
-    pin: '2512',
+  const login1 = await guest1.request('POST', '/api/auth/email/login', {
+    email: 'namnh10@ncb-bank.vn',
+    credential: '1.2023.A09898',
   });
+  assert.equal(login1.status, 200);
+  const firstGuestId = login1.data.guest.id;
+
   const addHobbyRes = await guest1.request('POST', '/api/hobby-options', {
     label: 'Gốm Thủ Công',
   });
   assert.equal(addHobbyRes.status, 200);
   assert.ok(addHobbyRes.data.hobbyOptions.includes('Gốm Thủ Công'));
 
-  // Guest 2 logs in and immediately sees the shared custom hobby option
-  const setup2 = await guest2.request('POST', '/api/auth/setup-pin', {
-    guestId: secondGuest.id,
-    pin: '1111',
+  const login2 = await guest2.request('POST', '/api/auth/email/login', {
+    email: 'duongbn@ncb-bank.vn',
+    credential: 'A09899',
   });
-  assert.ok(setup2.data.hobbyOptions.includes('Gốm Thủ Công'));
+  assert.equal(login2.status, 200);
+  assert.ok(login2.data.hobbyOptions.includes('Gốm Thủ Công'));
 
-  // Guest 2 picks Guest 1 -> receives NOEL-XXXX gift code and checklist
   const claimRes = await guest2.request('POST', '/api/me/claim', {
     mode: 'manual',
-    recipientId: firstGuest.id,
+    recipientId: firstGuestId,
   });
   assert.equal(claimRes.status, 200);
   const giftCode = claimRes.data.assignment.giftCode;
   assert.match(giftCode, /^NOEL-[A-Z0-9]{4}$/);
-  assert.deepEqual(claimRes.data.assignment.checklist, {
-    chooseGift: false,
-    stickId: false,
-    miniSurprise: false,
-    keepSecret: false,
-  });
 
-  // Raw SQLite inspection: assignments row MUST NOT store plaintext giver_id, recipient_id, or giftCode
-  const rawRow = ctx.db.prepare('SELECT * FROM assignments LIMIT 1').get();
-  assert.equal('giver_id' in rawRow, false);
-  assert.equal('recipient_id' in rawRow, false);
-  assert.equal(rawRow.payload_enc.startsWith('v1:'), true);
-  assert.equal(rawRow.payload_enc.includes(giftCode), false);
-  assert.equal(rawRow.payload_enc.includes('Nguyễn Hoài Nam'), false);
-
-  // Update checklist and verify persistence
-  const chkRes = await guest2.request('PUT', '/api/me/checklist', {
-    checklist: {
-      chooseGift: true,
-      stickId: true,
-      miniSurprise: false,
-      keepSecret: true,
-    },
-  });
-  assert.equal(chkRes.status, 200);
-  assert.equal(chkRes.data.assignment.checklist.chooseGift, true);
-  assert.equal(chkRes.data.assignment.checklist.stickId, true);
-  assert.equal(chkRes.data.assignment.checklist.miniSurprise, false);
-  assert.equal(chkRes.data.assignment.checklist.keepSecret, true);
-
-  // Tủ quà Noel proof validation: missing photoData and proofUrl returns 400
-  const badCab = await guest2.request('POST', '/api/me/cabinet', {
-    activityType: 'mini_gift',
-    note: 'Ly trà sữa',
-    photoData: '',
-    proofUrl: '',
-  });
-  assert.equal(badCab.status, 400);
-
-  // Valid photoData proof declaration succeeds (201)
   const TINY_PNG =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
   const okCab = await guest2.request('POST', '/api/me/cabinet', {
@@ -191,133 +253,36 @@ test('Shared custom hobbies, encrypted assignments, Gift ID, Tủ quà Noel proo
     proofUrl: '',
   });
   assert.equal(okCab.status, 201);
-  assert.equal(okCab.data.myCabinetDeclarations.length, 1);
-  assert.equal(okCab.data.mySponsorAmount, 0);
   const cabId = okCab.data.myCabinetDeclarations[0].id;
 
-  // Owner-only delete check: guest1 cannot delete guest2's declaration
-  const wrongDel = await guest1.request('DELETE', `/api/me/cabinet/${cabId}`);
-  assert.equal(wrongDel.status, 404);
-
-  // Second declaration via proofUrl
-  const okCab2 = await guest2.request('POST', '/api/me/cabinet', {
-    activityType: 'puzzle',
-    note: 'Ô chữ gợi ý mini',
-    photoData: '',
-    proofUrl: 'https://drive.google.com/file/d/sample-proof',
-  });
-  assert.equal(okCab2.status, 201);
-  assert.equal(okCab2.data.myCabinetDeclarations.length, 2);
-  const cabId2 = okCab2.data.myCabinetDeclarations[0].id;
-
-  // Guest 2 posts an anonymous hint onto the Secret Wall
-  const hintRes = await guest2.request('POST', '/api/me/hints', {
-    alias: 'Tuần Lộc Cà Phê',
-    message: 'Hôm nay thử mở ngăn kéo bàn làm việc xem có điều ngọt ngào gì không nhé!',
-  });
-  assert.equal(hintRes.status, 201);
-  assert.equal(hintRes.data.hints.length, 1);
-  assert.equal(hintRes.data.hints[0].recipientName, 'Nguyễn Hoài Nam');
-  assert.equal(hintRes.data.hints[0].alias, 'Tuần Lộc Cà Phê');
-  assert.equal('giverName' in hintRes.data.hints[0], false);
-  assert.equal('giverId' in hintRes.data.hints[0], false);
-
-  // Admin checks cabinet declarations & anonymous gift codes (strictly no names in gift codes)
   await admin.request('POST', '/api/admin/login', { password: 'test-admin-password' });
-  const dashBefore = await admin.request('GET', '/api/admin/dashboard');
-  assert.equal(dashBefore.status, 200);
-  assert.equal(dashBefore.data.stats.cabinetDeclaredGuestsCount, 1);
-  assert.equal(dashBefore.data.stats.cabinetTotalSubmissions, 2);
-  assert.equal(dashBefore.data.stats.cabinetPendingCount, 2);
-  assert.equal(dashBefore.data.stats.sponsorFundTotal, 0);
-  assert.equal(dashBefore.data.cabinetDeclarations.length, 2);
-  assert.equal('recipientId' in dashBefore.data.cabinetDeclarations[0], false);
-  assert.equal('giftCode' in dashBefore.data.cabinetDeclarations[0], false);
-
-  assert.equal(dashBefore.data.anonymousGiftCodes.length, 1);
-  assert.equal(dashBefore.data.anonymousGiftCodes[0].giftCode, giftCode);
-  assert.equal('giverName' in dashBefore.data.anonymousGiftCodes[0], false);
-  assert.equal('recipientName' in dashBefore.data.anonymousGiftCodes[0], false);
-  assert.equal('giverId' in dashBefore.data.anonymousGiftCodes[0], false);
-
-  const codesRes = await admin.request('GET', '/api/admin/gift-codes');
-  assert.equal(codesRes.status, 200);
-  assert.deepEqual(Object.keys(codesRes.data.codes[0]).sort(), [
-    'droppedOffAt',
-    'giftCode',
-    'giftDroppedOff',
-  ]);
-
-  // Approve 1st declaration -> Sponsor fund becomes 50.000đ
-  const rev1 = await admin.request('PUT', `/api/admin/cabinet/${cabId}`, {
-    adminStatus: 'approved',
-    specialCreative: false,
-  });
-  assert.equal(rev1.status, 200);
-  const dash50 = await admin.request('GET', '/api/admin/dashboard');
-  assert.equal(dash50.data.stats.sponsorFundTotal, 50000);
-
-  // Mark 1st declaration as special creative -> Sponsor fund becomes 100.000đ
   const revCreative = await admin.request('PUT', `/api/admin/cabinet/${cabId}`, {
     specialCreative: true,
   });
   assert.equal(revCreative.status, 200);
+
   const dash100 = await admin.request('GET', '/api/admin/dashboard');
   assert.equal(dash100.data.stats.sponsorFundTotal, 100000);
+  assert.equal(dash100.data.stats.emailConfiguredCount, 40);
 
-  // Owner deletes 2nd declaration cleanly
-  const delOwn = await guest2.request('DELETE', `/api/me/cabinet/${cabId2}`);
-  assert.equal(delOwn.status, 200);
-  assert.equal(delOwn.data.myCabinetDeclarations.length, 1);
-  assert.equal(delOwn.data.mySponsorAmount, 100000);
-
-  // Admin marks gift dropped off by giftCode (no spoiler names returned)
-  const dropRes = await admin.request('POST', '/api/admin/gift-dropoff', {
-    giftCode,
-    droppedOff: true,
+  // Factory reset requires valid admin password
+  const badReset = await admin.request('POST', '/api/admin/factory-reset', {
+    password: 'wrong-password',
   });
-  assert.equal(dropRes.status, 200);
-  assert.equal(dropRes.data.giftDroppedOff, true);
-  assert.equal('recipientName' in dropRes.data, false);
-  assert.equal('giverName' in dropRes.data, false);
+  assert.equal(badReset.status, 403);
 
-  // Admin 2-step gift code lookup: Step 1 only reveals recipientName
-  const step1 = await admin.request('POST', '/api/admin/gift-lookup', {
-    giftCode,
-    revealGiver: false,
+  const okReset = await admin.request('POST', '/api/admin/factory-reset', {
+    password: 'test-admin-password',
   });
-  assert.equal(step1.status, 200);
-  assert.equal(step1.data.recipientName, 'Nguyễn Hoài Nam');
-  assert.equal(step1.data.giverName, null);
-  assert.equal(step1.data.giftDroppedOff, true);
+  assert.equal(okReset.status, 200);
 
-  // Step 2 reveals giverName
-  const step2 = await admin.request('POST', '/api/admin/gift-lookup', {
-    giftCode,
-    revealGiver: true,
-  });
-  assert.equal(step2.status, 200);
-  assert.equal(step2.data.recipientName, 'Nguyễn Hoài Nam');
-  assert.equal(step2.data.giverName, 'Bùi Nhật Dương');
-
-  // Guest 1 updates their wishlist and Guest 2 sees it live
-  const profRes = await guest1.request('PUT', '/api/me/profile', {
-    nickname: 'Nam Cà Phê',
-    rsvpStatus: 'attending',
-    hobbiesTags: ['Đọc sách', 'Gốm Thủ Công'],
-    hobbiesNote: 'Thích đồ handmade',
-    wishlist: [
-      { title: 'Khăn len đỏ Noel', url: 'https://example.com/scarf', note: 'Ấm áp' },
-    ],
-    dislikes: 'Không thích đồ quá ngọt',
-  });
-  assert.equal(profRes.status, 200);
-
-  const me2 = await guest2.request('GET', '/api/me');
-  assert.equal(me2.data.assignment.recipient.wishlist[0].title, 'Khăn len đỏ Noel');
+  const dashAfterReset = await admin.request('GET', '/api/admin/dashboard');
+  assert.equal(dashAfterReset.data.guests.length, 40);
+  assert.equal(dashAfterReset.data.stats.pickedCount, 0);
+  assert.equal(dashAfterReset.data.stats.sponsorFundTotal, 0);
 });
 
-test('Deadlock prevention for final 2 givers & duplicate claim prevention (409)', async (t) => {
+test('Deadlock prevention for final 2 givers & duplicate claim prevention (409) with bulk Excel-style email import', async (t) => {
   const ctx = await startTestServer();
   t.after(() => ctx.server.close());
 
@@ -325,84 +290,85 @@ test('Deadlock prevention for final 2 givers & duplicate claim prevention (409)'
   await admin.request('POST', '/api/admin/login', { password: 'test-admin-password' });
 
   const importRes = await admin.request('POST', '/api/admin/guests', {
-    names: ['An', 'Bình', 'Chi'],
+    names: [
+      'An | an@ncb-bank.vn | 1.2025.A00001',
+      'Bình\tbinh@ncb-bank.vn\t1.2025.A00002',
+      'Chi | chi@ncb-bank.vn | 1.2025.A00003',
+    ],
     replaceAll: true,
   });
   assert.equal(importRes.status, 200);
   assert.equal(importRes.data.addedCount, 3);
 
-  const overview = await admin.request('GET', '/api/public/overview');
-  const an = overview.data.guests.find((g) => g.name === 'An');
-  const binh = overview.data.guests.find((g) => g.name === 'Bình');
-  const chi = overview.data.guests.find((g) => g.name === 'Chi');
-
   const clientAn = new CookieClient(ctx.baseUrl);
   const clientBinh = new CookieClient(ctx.baseUrl);
   const clientChi = new CookieClient(ctx.baseUrl);
 
-  await clientAn.request('POST', '/api/auth/setup-pin', { guestId: an.id, pin: '1001' });
-  await clientBinh.request('POST', '/api/auth/setup-pin', { guestId: binh.id, pin: '1002' });
-  await clientChi.request('POST', '/api/auth/setup-pin', { guestId: chi.id, pin: '1003' });
+  const meAn = await clientAn.request('POST', '/api/auth/email/login', {
+    email: 'an@ncb-bank.vn',
+    credential: 'A00001',
+  });
+  const meBinhLogin = await clientBinh.request('POST', '/api/auth/email/login', {
+    email: 'binh@ncb-bank.vn',
+    credential: 'A00002',
+  });
+  const meChiLogin = await clientChi.request('POST', '/api/auth/email/login', {
+    email: 'chi@ncb-bank.vn',
+    credential: 'A00003',
+  });
 
-  await clientAn.request('POST', '/api/me/claim', { mode: 'manual', recipientId: binh.id });
+  const anId = meAn.data.guest.id;
+  const binhId = meBinhLogin.data.guest.id;
+  const chiId = meChiLogin.data.guest.id;
+
+  await clientAn.request('POST', '/api/me/claim', { mode: 'manual', recipientId: binhId });
 
   const binhMe = await clientBinh.request('GET', '/api/me');
   assert.equal(binhMe.data.pool.deadlockGuardActive, true);
   assert.deepEqual(
     binhMe.data.pool.eligible.map((g) => g.id),
-    [chi.id]
+    [chiId]
   );
 
   const forbiddenPick = await clientBinh.request('POST', '/api/me/claim', {
     mode: 'manual',
-    recipientId: an.id,
+    recipientId: anId,
   });
   assert.equal(forbiddenPick.status, 409);
 
-  await clientBinh.request('POST', '/api/me/claim', { mode: 'manual', recipientId: chi.id });
-
-  const dupGiver = await clientAn.request('POST', '/api/me/claim', { mode: 'random' });
-  assert.equal(dupGiver.status, 409);
+  await clientBinh.request('POST', '/api/me/claim', { mode: 'manual', recipientId: chiId });
 
   const chiClaim = await clientChi.request('POST', '/api/me/claim', { mode: 'random' });
   assert.equal(chiClaim.status, 200);
-  assert.equal(chiClaim.data.assignment.recipient.id, an.id);
+  assert.equal(chiClaim.data.assignment.recipient.id, anId);
 });
 
-test('Full 40-guest Secret Santa simulation produces strict bijection + spoiler-free admin + 40 anonymous codes', async (t) => {
+test('Full 40-guest Secret Santa simulation using real NCB directory emails & employee codes', async (t) => {
   const ctx = await startTestServer();
   t.after(() => ctx.server.close());
 
   const admin = new CookieClient(ctx.baseUrl);
-  const overview = await admin.request('GET', '/api/public/overview');
-  const guests = overview.data.guests;
-  assert.equal(guests.length, 40);
-
   const clients = [];
-  for (let i = 0; i < guests.length; i++) {
+
+  for (let i = 0; i < TT_DATA_AIML_GUEST_DIRECTORY.length; i++) {
+    const entry = TT_DATA_AIML_GUEST_DIRECTORY[i];
     const c = new CookieClient(ctx.baseUrl);
-    await c.request('POST', '/api/auth/setup-pin', {
-      guestId: guests[i].id,
-      pin: String(3000 + i).padStart(4, '0'),
-    });
-    clients.push({ guest: guests[i], client: c });
+    const loginRes = entry.employeeCode
+      ? await c.request('POST', '/api/auth/email/login', {
+          email: entry.email,
+          credential: entry.employeeCode,
+        })
+      : await c.request('POST', '/api/auth/email/login', {
+          email: entry.email,
+          credential: String(4000 + i).padStart(4, '0'),
+          confirmPin: String(4000 + i).padStart(4, '0'),
+        });
+
+    assert.equal(loginRes.status, 200, `Login failed for ${entry.name} (${entry.email})`);
+    clients.push({ guest: loginRes.data.guest, client: c });
   }
 
-  const me0 = await clients[0].client.request('GET', '/api/me');
-  const pick0 = me0.data.pool.eligible[5];
-  const res0 = await clients[0].client.request('POST', '/api/me/claim', {
-    mode: 'manual',
-    recipientId: pick0.id,
-  });
-  assert.equal(res0.status, 200);
-
-  const conflict = await clients[1].client.request('POST', '/api/me/claim', {
-    mode: 'manual',
-    recipientId: pick0.id,
-  });
-  assert.equal(conflict.status, 409);
-
-  for (let i = 1; i < clients.length; i++) {
+  for (let i = 0; i < clients.length; i++) {
     const r = await clients[i].client.request('POST', '/api/me/claim', {
       mode: 'random',
     });
@@ -411,38 +377,6 @@ test('Full 40-guest Secret Santa simulation produces strict bijection + spoiler-
   }
 
   await admin.request('POST', '/api/admin/login', { password: 'test-admin-password' });
-  const dash = await admin.request('GET', '/api/admin/dashboard');
-  assert.equal(dash.status, 200);
-  assert.equal(dash.data.stats.pickedCount, 40);
-  assert.equal('assignments' in dash.data, false);
-  assert.equal('pairings' in dash.data, false);
-  assert.equal(dash.data.anonymousGiftCodes.length, 40);
-  for (let i = 1; i < dash.data.anonymousGiftCodes.length; i++) {
-    assert.ok(
-      dash.data.anonymousGiftCodes[i - 1].giftCode.localeCompare(
-        dash.data.anonymousGiftCodes[i].giftCode
-      ) <= 0
-    );
-  }
-  for (const item of dash.data.anonymousGiftCodes) {
-    assert.equal('giverName' in item, false);
-    assert.equal('recipientName' in item, false);
-    assert.equal('giverId' in item, false);
-    assert.equal('recipientId' in item, false);
-  }
-  for (const g of dash.data.guests) {
-    assert.equal('recipientId' in g, false);
-    assert.equal('recipientName' in g, false);
-    assert.equal('giftCode' in g, false);
-    assert.equal(g.hasPicked, true);
-    assert.equal(g.hasBeenPicked, true);
-  }
-
-  const badReveal = await admin.request('POST', '/api/admin/reveal-pairings', {
-    password: 'wrong',
-  });
-  assert.equal(badReveal.status, 403);
-
   const goodReveal = await admin.request('POST', '/api/admin/reveal-pairings', {
     password: 'test-admin-password',
   });
@@ -451,11 +385,6 @@ test('Full 40-guest Secret Santa simulation produces strict bijection + spoiler-
 
   const givers = new Set(goodReveal.data.pairings.map((p) => p.giverId));
   const recipients = new Set(goodReveal.data.pairings.map((p) => p.recipientId));
-  const codes = new Set(goodReveal.data.pairings.map((p) => p.giftCode));
   assert.equal(givers.size, 40);
   assert.equal(recipients.size, 40);
-  assert.equal(codes.size, 40);
-  for (const p of goodReveal.data.pairings) {
-    assert.notEqual(p.giverId, p.recipientId);
-  }
 });

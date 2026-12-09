@@ -2,6 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import {
+  TT_DATA_AIML_GUEST_DIRECTORY,
+  findDirectoryEntryByName,
+  normalizeEmployeeCode,
+  normalizeNcbEmail,
+} from './guestDirectory.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -88,51 +94,14 @@ export const SAMPLE_EVENT = {
   ],
 };
 
-export const TT_DATA_AIML_GUEST_NAMES = [
-  'Nguyễn Hoài Nam',
-  'Bùi Nhật Dương',
-  'Lê Văn Huân',
-  'Đặng Hoàng Minh',
-  'Nguyễn Công Duy',
-  'Vũ Mai Thương',
-  'Lê Thùy Dung',
-  'Hoàng Hà Linh',
-  'Đào Xuân Tuyên',
-  'Phạm Sĩ Khiêm',
-  'Nguyễn Văn Thế',
-  'Nguyễn Quốc Huy',
-  'Phạm Hồng Nhung',
-  'Phạm Hồng Nhung (lớn)',
-  'Lê Anh Tuấn',
-  'Đặng Thị Thu Phương',
-  'Nguyễn Thành Nam',
-  'Bùi Thị Mai Phương',
-  'Nguyễn Quang Phú',
-  'Hoàng Thế Nam',
-  'Bùi Tuấn Anh',
-  'Nguyễn Ánh Nguyệt',
-  'Nguyễn Văn Khánh',
-  'Vũ Thanh Tùng',
-  'Nguyễn Minh Khuê',
-  'Đỗ Đình Hưng',
-  'Trần Nguyễn Hoàng Tùng',
-  'Vũ Thị Hải Anh',
-  'Lê Hồng Phúc',
-  'Phạm Quỳnh Chi',
-  'Nguyễn Thanh Ngân',
-  'Trần Thu Huyền',
-  'Nguyễn Trung Hiếu',
-  'Lưu Đình Trọng',
-  'Đào Đức Hiếu',
-  'Đỗ Ánh Vân',
-  'Trần Thu Hiền',
-  'Nguyễn Dũng',
-  'Nguyễn Hoàng Thái Anh',
-  'Nguyễn Thùy Chi',
-];
+export const TT_DATA_AIML_GUEST_NAMES = TT_DATA_AIML_GUEST_DIRECTORY.map(
+  (entry) => entry.name
+);
 
-export const SAMPLE_GUESTS = TT_DATA_AIML_GUEST_NAMES.map((name) => ({
-  name,
+export const SAMPLE_GUESTS = TT_DATA_AIML_GUEST_DIRECTORY.map((entry) => ({
+  name: entry.name,
+  email: normalizeNcbEmail(entry.email),
+  employeeCode: normalizeEmployeeCode(entry.employeeCode),
   nickname: '',
   rsvpStatus: 'pending',
   hobbiesTags: [],
@@ -200,6 +169,18 @@ export function formatGuestPublicProfile(row) {
     hasWishlist,
     active: Boolean(r.active),
     updatedAt: r.updated_at,
+  };
+}
+
+/**
+ * Định dạng hồ sơ đầy đủ cho chính thành viên đang đăng nhập (kèm email xác thực).
+ * @param {Record<string, unknown>} row Bản ghi từ bảng guests
+ * @returns {Record<string, unknown>} Hồ sơ cá nhân
+ */
+export function formatGuestSelfProfile(row) {
+  return {
+    ...formatGuestPublicProfile(row),
+    email: String(row?.email || ''),
   };
 }
 
@@ -284,6 +265,8 @@ export function createDb(dbPath = process.env.DB_PATH || DEFAULT_DB_PATH) {
     CREATE TABLE IF NOT EXISTS guests (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       name TEXT NOT NULL,
+      email TEXT NOT NULL DEFAULT '',
+      employee_code TEXT NOT NULL DEFAULT '',
       nickname TEXT NOT NULL DEFAULT '',
       pin_hash TEXT,
       rsvp_status TEXT NOT NULL DEFAULT 'pending',
@@ -338,8 +321,85 @@ export function createDb(dbPath = process.env.DB_PATH || DEFAULT_DB_PATH) {
     );
   `);
 
+  migrateGuestsAuthColumns(db);
   seedIfEmpty(db);
   return db;
+}
+
+/**
+ * Tự động nâng cấp bảng guests hiện có để bổ sung cột email và employee_code,
+ * đồng thời điền email/mã nhân sự mặc định cho các khách đang có trên hệ thống mà không mất dữ liệu cũ.
+ * @param {DatabaseSync} db Kết nối SQLite
+ */
+export function migrateGuestsAuthColumns(db) {
+  const cols = db.prepare('PRAGMA table_info(guests)').all();
+  const colNames = new Set(cols.map((c) => String(c.name)));
+
+  if (!colNames.has('email')) {
+    db.exec("ALTER TABLE guests ADD COLUMN email TEXT NOT NULL DEFAULT '';");
+  }
+  if (!colNames.has('employee_code')) {
+    db.exec("ALTER TABLE guests ADD COLUMN employee_code TEXT NOT NULL DEFAULT '';");
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_guests_email ON guests(email);');
+
+  const existingGuests = db
+    .prepare('SELECT id, name, email, employee_code FROM guests')
+    .all();
+
+  const usedEmails = new Set(
+    existingGuests
+      .map((g) => normalizeNcbEmail(g.email))
+      .filter(Boolean)
+  );
+
+  const updateStmt = db.prepare(
+    'UPDATE guests SET email = ?, employee_code = ? WHERE id = ?'
+  );
+
+  for (const row of existingGuests) {
+    const currentEmail = normalizeNcbEmail(row.email);
+    const currentCode = normalizeEmployeeCode(row.employee_code);
+    if (currentEmail) continue;
+
+    const matched = findDirectoryEntryByName(row.name);
+    if (!matched || !matched.email) continue;
+    if (usedEmails.has(matched.email)) continue;
+
+    usedEmails.add(matched.email);
+    updateStmt.run(
+      matched.email,
+      currentCode || matched.employeeCode,
+      Number(row.id)
+    );
+  }
+}
+
+/**
+ * Khôi phục toàn bộ cơ sở dữ liệu về trạng thái mặc định ban đầu (Factory Reset).
+ * @param {DatabaseSync} db Kết nối SQLite
+ */
+export function factoryResetDatabase(db) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec(`
+      DELETE FROM cabinet_declarations;
+      DELETE FROM secret_hints;
+      DELETE FROM assignments;
+      DELETE FROM guests;
+      DELETE FROM hobby_options;
+      DELETE FROM event_settings;
+    `);
+    seedIfEmpty(db);
+    db.exec('COMMIT');
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
 }
 
 export function seedIfEmpty(db) {
@@ -395,15 +455,17 @@ export function seedIfEmpty(db) {
   if (guestCount === 0) {
     const insertGuest = db.prepare(`
       INSERT INTO guests (
-        name, nickname, pin_hash, rsvp_status,
+        name, email, employee_code, nickname, pin_hash, rsvp_status,
         hobbies_tags_json, hobbies_note, wishlist_json, dislikes,
         active, created_at, updated_at
-      ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 1, ?, ?)
+      ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, 1, ?, ?)
     `);
 
     for (const g of SAMPLE_GUESTS) {
       insertGuest.run(
         g.name,
+        g.email,
+        g.employeeCode,
         g.nickname,
         g.rsvpStatus,
         JSON.stringify(g.hobbiesTags),
