@@ -2,11 +2,23 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import http from 'node:http';
+import { computeShuffledBoxesForGiver } from './blindBoxAuction.js';
 import { createCryptoContext } from './crypto.js';
 import { createDb } from './db.js';
 import { verifyGoogleIdTokenWithJwks } from './googleAuth.js';
 import { TT_DATA_AIML_GUEST_DIRECTORY } from './guestDirectory.js';
 import { createApp } from './index.js';
+
+function computeShuffledForTest(db, giverId) {
+  const active = db
+    .prepare('SELECT * FROM guests WHERE active = 1 ORDER BY id ASC')
+    .all()
+    .map((r) => ({ ...r }));
+  return computeShuffledBoxesForGiver(active, giverId).map((s) => ({
+    slotIndex: s.slotIndex,
+    id: Number(s.profile.id),
+  }));
+}
 
 const TEST_CLIENT_ID = '123456789-noel2026.apps.googleusercontent.com';
 
@@ -125,7 +137,7 @@ class CookieClient {
   }
 }
 
-test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Blind Box + Tag Filter + Reroll + Sealed-Bid Auction + Fallback, Drink CSV, Whispers, Fortune & Guess Santa', async (t) => {
+test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + Tag Filter + Reroll + Instant 1-1 Lock, Drink CSV, Whispers, Fortune & Guess Santa', async (t) => {
   const ctx = await startTestServer();
   t.after(() => ctx.server.close());
 
@@ -235,94 +247,74 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Blind Box + Ta
     isReroll: true,
   });
   assert.equal(reroll0.status, 200);
+  assert.equal(reroll0.data.assignment, null); // Still in preview Popup, NOT locked yet!
   assert.equal(reroll0.data.wallet.xpTotal, 200);
   assert.equal(reroll0.data.wallet.coinsBalance, 120);
   const targetOf0Id = reroll0.data.events.arena.myState.previewCandidate.id;
 
+  // Suppose Client 1 had ALSO spun and previewed targetOf0Id right before Client 0 clicked Accept
+  const shuffledFor1 = computeShuffledForTest(ctx.db, clients[1].guest.id);
+  const slotOfTarget0ForClient1 = shuffledFor1.find(
+    (s) => Number(s.id) === Number(targetOf0Id)
+  );
+  if (slotOfTarget0ForClient1) {
+    const pre1 = await clients[1].client.request('POST', '/api/events/blind-box/open', {
+      slotIndex: slotOfTarget0ForClient1.slotIndex,
+      isReroll: false,
+    });
+    assert.equal(pre1.status, 200);
+  }
+
+  // Client 0 clicks "Chấp Nhận & Khóa Luôn" -> IMMEDIATELY locks 1-1 assignment (+50 XP & +50 Xu)!
   const lock0 = await clients[0].client.request('POST', '/api/events/blind-box/lock');
   assert.equal(lock0.status, 200);
+  assert.equal(lock0.data.assignment.recipient.id, targetOf0Id);
+  assert.ok(lock0.data.assignment.giftCode);
   assert.equal(lock0.data.wallet.xpTotal, 250);
   assert.equal(lock0.data.wallet.coinsBalance, 170);
 
-  // Make Client 1 AND Client 2 intentionally pick the SAME target as Client 0 -> triggers 3-way Auction!
-  for (const contender of [clients[1], clients[2]]) {
-    const meData = await contender.client.request('GET', '/api/me');
-    // Find which box has interestedCount >= 1 (that's targetOf0Id!)
-    const hotBox = meData.data.events.arena.boxes.find(
-      (b) => b.interestedCount >= 1
+  // Nobody else can pick targetOf0Id anymore!
+  if (slotOfTarget0ForClient1) {
+    const blockedLock1 = await clients[1].client.request(
+      'POST',
+      '/api/events/blind-box/lock'
     );
-    assert.ok(hotBox);
-    await contender.client.request('POST', '/api/events/blind-box/open', {
-      slotIndex: hotBox.slotIndex,
-    });
-    const lk = await contender.client.request('POST', '/api/events/blind-box/lock');
-    assert.equal(lk.status, 200);
+    assert.equal(blockedLock1.status, 409);
+
+    // Trying to spin directly onto that settled slot also fails (400)
+    const blockedOpen1 = await clients[1].client.request(
+      'POST',
+      '/api/events/blind-box/open',
+      { slotIndex: slotOfTarget0ForClient1.slotIndex, isReroll: false }
+    );
+    assert.equal(blockedOpen1.status, 400);
   }
 
-  // Client 3 picks a clean uncontested box (interestedCount === 0)
-  const me3 = await clients[3].client.request('GET', '/api/me');
-  const quietBox = me3.data.events.arena.boxes.find((b) => b.interestedCount === 0);
-  await clients[3].client.request('POST', '/api/events/blind-box/open', {
-    slotIndex: quietBox.slotIndex,
-  });
-  await clients[3].client.request('POST', '/api/events/blind-box/lock');
-
-  // --- EVENT 2B: Admin starts Sealed-Bid Auction ---
-  const startAuc = await admin.request('POST', '/api/admin/auction/start');
-  assert.equal(startAuc.status, 200);
-  assert.equal(startAuc.data.autoLockedCount, 1); // Client 3 won uncontested!
-  assert.equal(startAuc.data.contestedTargetsCount, 1);
-  assert.equal(startAuc.data.auctionBiddersCount, 3);
-
-  // Client 0 bids 40 Xu, Client 1 bids 110 Xu (highest!), Client 2 bids 60 Xu
-  await clients[0].client.request('POST', '/api/events/auction/bid', { bidCoins: 40 });
-  await clients[1].client.request('POST', '/api/events/auction/bid', { bidCoins: 110 });
-  await clients[2].client.request('POST', '/api/events/auction/bid', { bidCoins: 60 });
-
-  const resolveAuc = await admin.request('POST', '/api/admin/auction/resolve');
-  assert.equal(resolveAuc.status, 200);
-  assert.equal(resolveAuc.data.winnersCount, 1);
-  assert.equal(resolveAuc.data.losersCount, 2);
-
-  // Winner (Client 1) got targetOf0Id and paid 110 Xu (250 - 110 = 140 Xu), XP stayed 250!
-  const me1After = await clients[1].client.request('GET', '/api/me');
-  assert.equal(me1After.data.assignment.recipient.id, targetOf0Id);
-  assert.equal(me1After.data.wallet.xpTotal, 250);
-  assert.equal(me1After.data.wallet.coinsBalance, 140);
-
-  // Loser (Client 0) lost 0 Xu (still 170 Xu!) and sees settled boxes as disabled (NOT disappeared!)
-  const me0After = await clients[0].client.request('GET', '/api/me');
-  assert.equal(me0After.data.assignment, null);
-  assert.equal(me0After.data.wallet.coinsBalance, 170);
-  assert.equal(me0After.data.events.arena.boxes.length, 38);
+  // Client 1 sees 38 profiles total with 1 settled (disabled, NOT disappeared!) and spins a fresh free spin (0 Xu lost!)
+  const me1Check = await clients[1].client.request('GET', '/api/me');
+  assert.equal(me1Check.data.events.arena.boxes.length, 38);
   assert.equal(
-    me0After.data.events.arena.boxes.filter((b) => b.settled).length,
-    2
+    me1Check.data.events.arena.boxes.filter((b) => b.settled).length,
+    1
   );
 
-  // Loser Client 0 spins Lucky Wheel in Fallback mode -> MUST preview first (NOT auto-assign!) before accepting!
-  const fbSpin0 = await clients[0].client.request(
-    'POST',
-    '/api/events/blind-box/open',
-    { isReroll: false }
-  );
-  assert.equal(fbSpin0.status, 200);
-  assert.equal(fbSpin0.data.assignment, null);
-  const previewedFbSlot = fbSpin0.data.events.arena.myState.previewCandidate;
-  assert.ok(previewedFbSlot);
+  const spin1 = await clients[1].client.request('POST', '/api/events/blind-box/open', {
+    isReroll: false,
+  });
+  assert.equal(spin1.status, 200);
+  assert.equal(spin1.data.wallet.coinsBalance, 200); // Free spin, 0 Xu deducted!
+  const targetOf1Id = spin1.data.events.arena.myState.previewCandidate.id;
+  assert.notEqual(targetOf1Id, targetOf0Id);
 
-  const fbRes = await clients[0].client.request(
-    'POST',
-    '/api/events/blind-box/fallback-claim',
-    { slotIndex: previewedFbSlot.slotIndex }
-  );
-  assert.equal(fbRes.status, 200);
-  assert.ok(fbRes.data.assignment.giftCode);
+  const lock1 = await clients[1].client.request('POST', '/api/events/blind-box/lock');
+  assert.equal(lock1.status, 200);
+  assert.equal(lock1.data.assignment.recipient.id, targetOf1Id);
+  assert.equal(lock1.data.wallet.xpTotal, 250);
 
-  // Admin auto-matches all remaining 36 stragglers so all 39 members have 1-1 pairings!
-  const autoMatch = await admin.request('POST', '/api/admin/auction/auto-match');
+  // Admin auto-matches all remaining 37 stragglers so all 39 members have 1-1 pairings!
+  const autoMatch = await admin.request('POST', '/api/admin/blind-box/auto-match');
   assert.equal(autoMatch.status, 200);
-  assert.equal(autoMatch.data.matchedCount, 36);
+  assert.equal(autoMatch.data.matchedCount, 37);
 
   // --- EVENT 3: Drink Order & Spoiler-Free CSV Export ---
   await admin.request('PUT', '/api/admin/phases/drink_order', {
@@ -368,10 +360,10 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Blind Box + Ta
   assert.equal(whisp.status, 201);
   assert.equal(whisp.data.wallet.xpTotal, 430); // +80 XP
 
-  // Find which client in our logged-in list (or log in targetOf0Id!) is Client 1's recipient
+  // Find which client in our logged-in list (or log in targetOf1Id!) is Client 1's recipient
   const recRow = ctx.db
     .prepare('SELECT * FROM guests WHERE id = ?')
-    .get(targetOf0Id);
+    .get(targetOf1Id);
   const recClient = new CookieClient(ctx.baseUrl);
   await recClient.request('POST', '/api/auth/google', {
     credential: makeValidGoogleCredential({

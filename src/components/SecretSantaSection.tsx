@@ -180,7 +180,7 @@ export function SecretSantaSection({
                 <span>
                   {me.assignment
                     ? '2. Nhiệm vụ & Tủ quà Noel'
-                    : '2. Sàn Túi Mù & Đấu Giá'}
+                    : '2. Vòng Quay Secret Santa'}
                 </span>
               </button>
 

@@ -135,20 +135,6 @@ export const api = {
     return apiFetch('/api/events/blind-box/lock', { method: 'POST' });
   },
 
-  submitAuctionBid(bidCoins: number): Promise<MePayload> {
-    return apiFetch('/api/events/auction/bid', {
-      method: 'POST',
-      body: JSON.stringify({ bidCoins }),
-    });
-  },
-
-  claimFallbackBlindBox(slotIndex: number): Promise<MePayload> {
-    return apiFetch('/api/events/blind-box/fallback-claim', {
-      method: 'POST',
-      body: JSON.stringify({ slotIndex }),
-    });
-  },
-
   // --- Event Đặt Nước, Thiệp Thông Điệp, Quẻ Bói & Đoán Santa ---
   submitDrinkOrder(payload: {
     drinkName: string;
@@ -289,28 +275,8 @@ export const api = {
     });
   },
 
-  startAdminAuction(): Promise<{
-    ok: boolean;
-    autoLockedCount: number;
-    contestedTargetsCount: number;
-    auctionBiddersCount: number;
-    autoOpenedFallback: boolean;
-    phases: EventPhasesMap;
-  }> {
-    return apiFetch('/api/admin/auction/start', { method: 'POST' });
-  },
-
-  resolveAdminAuction(): Promise<{
-    ok: boolean;
-    winnersCount: number;
-    losersCount: number;
-    phases: EventPhasesMap;
-  }> {
-    return apiFetch('/api/admin/auction/resolve', { method: 'POST' });
-  },
-
   autoMatchAdminStragglers(): Promise<{ ok: boolean; matchedCount: number }> {
-    return apiFetch('/api/admin/auction/auto-match', { method: 'POST' });
+    return apiFetch('/api/admin/blind-box/auto-match', { method: 'POST' });
   },
 
   scoreAdminSantaGuesses(): Promise<{

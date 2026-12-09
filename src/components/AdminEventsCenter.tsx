@@ -5,7 +5,6 @@ import {
   Lock,
   Save,
   Shuffle,
-  Sparkles,
 } from 'lucide-react';
 import { api, ApiError } from '../api';
 import type {
@@ -27,7 +26,7 @@ export interface AdminEventsCenterProps {
 }
 
 /**
- * Bảng điều khiển đóng/mở 6 Event, xử lý Đấu Giá Kín, Menu Đặt Nước + Xuất CSV và Bảng Xếp Hạng Tổng Điểm.
+ * Bảng điều khiển đóng/mở 6 Event, Vòng Quay Secret Santa, Menu Đặt Nước + Xuất CSV và Bảng Xếp Hạng Tổng Điểm.
  */
 export function AdminEventsCenter({
   phases,
@@ -99,44 +98,6 @@ export function AdminEventsCenter({
     }
   };
 
-  const handleStartAuction = async () => {
-    setBusyKey('start_auction');
-    try {
-      const res = await api.startAdminAuction();
-      await onReload();
-      onFeedback(
-        'success',
-        `Đã khóa Sàn Túi Mù 2A: Tự động chốt ${res.autoLockedCount} cặp 1-1 không trùng; có ${res.contestedTargetsCount} mục tiêu trùng (${res.auctionBiddersCount} Santa) vào Đấu Giá Kín!`
-      );
-    } catch (err) {
-      onFeedback(
-        'error',
-        err instanceof ApiError ? err.message : 'Không thể mở phiên Đấu Giá.'
-      );
-    } finally {
-      setBusyKey('');
-    }
-  };
-
-  const handleResolveAuction = async () => {
-    setBusyKey('resolve_auction');
-    try {
-      const res = await api.resolveAdminAuction();
-      await onReload();
-      onFeedback(
-        'success',
-        `Đã chốt Đấu Giá Kín: ${res.winnersCount} Santa thắng đấu giá, ${res.losersCount} Santa hoàn 100% Xu chuyển sang Vòng Chọn Bù 1-1!`
-      );
-    } catch (err) {
-      onFeedback(
-        'error',
-        err instanceof ApiError ? err.message : 'Không thể chốt phiên Đấu Giá.'
-      );
-    } finally {
-      setBusyKey('');
-    }
-  };
-
   const handleAutoMatchStragglers = async () => {
     setBusyKey('auto_match');
     try {
@@ -200,8 +161,6 @@ export function AdminEventsCenter({
     }
   };
 
-  const auctionResolved = Boolean(phases.auction?.config?.resolved);
-  const fallbackOpen = Boolean(phases.auction?.config?.fallbackOpen);
   const guessScored = Boolean(phases.guess_santa?.config?.scored);
   const lbFrozen = Boolean(phases.leaderboard?.config?.frozen);
 
@@ -277,20 +236,18 @@ export function AdminEventsCenter({
             metric={`${stats.profileCompletedCount || 0}/${stats.totalActive} đã đạt chuẩn`}
           />
 
-          <PhaseRow
-            phaseKey="blind_box"
-            title="Event 2A: Sàn 38 Túi Mù Đồng Loạt + Lọc Tag (-30 Xu) + Reroll (-50/-80 Xu)"
-            desc="Mọi người dùng Xu lọc gu, xé túi xem thử và chốt mục tiêu (+50 Điểm/Xu). Ngoài vỏ túi hiện số Santa đang nhắm."
-            metric={`${stats.blindBoxLockedCount || 0} người đã chốt 2A`}
-          />
-
-          {/* Khối điều khiển Đấu Giá Kín & Chọn Bù 1-1 */}
           <div
             style={{
               padding: '16px',
               borderRadius: '12px',
-              border: '1.5px solid rgba(181, 18, 27, 0.3)',
-              background: '#fffaf6',
+              border:
+                phases.blind_box?.status === 'open'
+                  ? '1.5px solid rgba(20, 107, 83, 0.35)'
+                  : '1px solid rgba(120, 80, 40, 0.18)',
+              background:
+                phases.blind_box?.status === 'open'
+                  ? 'rgba(20, 107, 83, 0.04)'
+                  : '#fff',
             }}
           >
             <div
@@ -298,63 +255,66 @@ export function AdminEventsCenter({
                 display: 'flex',
                 flexWrap: 'wrap',
                 alignItems: 'center',
-                gap: '8px',
-                marginBottom: '6px',
+                justifyContent: 'space-between',
+                gap: '12px',
               }}
             >
-              <strong>Event 2B: Phiên Đấu Giá Kín Bằng Xu &amp; Vòng Chọn Bù 1-1</strong>
-              <span className="badge badge-burgundy">
-                Đã chốt cứng: {stats.pickedCount}/{stats.totalActive} cặp 1-1
-              </span>
-              {(stats.auctionActiveBiddersCount || 0) > 0 && (
-                <span className="badge badge-warn">
-                  {stats.auctionActiveBiddersCount} Santa đang đấu giá
-                </span>
-              )}
-              {fallbackOpen && (
-                <span className="badge badge-success">Đang mở Chọn Bù 1-1</span>
-              )}
-            </div>
-            <p className="field-hint" style={{ marginBottom: '12px' }}>
-              Bước 1: Bấm <strong>Khóa Túi Mù &amp; Mở Đấu Giá</strong> (các ca 1-1 tự chốt ngay, ca trùng vào đặt Xu kín). Bước 2: Sau khi các Santa đặt Xu xong, bấm <strong>Chốt Đấu Giá &amp; Mở Chọn Bù</strong>. Bước 3 (cuối giờ): Bấm <strong>Ghép tự động người còn sót</strong> để đủ 100% 39 cặp!
-            </p>
+              <div style={{ flex: 1, minWidth: '240px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <strong>
+                    Event 2: Vòng Quay May Mắn + Lọc Sở Thích (-30 Xu) + Reroll (-50/-80 Xu)
+                  </strong>
+                  <span
+                    className={
+                      phases.blind_box?.status === 'open'
+                        ? 'badge badge-success'
+                        : 'badge badge-neutral'
+                    }
+                  >
+                    {phases.blind_box?.status === 'open' ? 'Đang mở' : 'Đang đóng'}
+                  </span>
+                  <span className="badge badge-burgundy">
+                    Đã khóa cứng: {stats.pickedCount}/{stats.totalActive} cặp 1-1
+                  </span>
+                </div>
+                <p className="field-hint" style={{ marginTop: '4px' }}>
+                  Người chơi xem danh sách sở thích, dùng Xu lọc thu nhỏ Vòng Quay, bấm quay hiện Popup chọn Quay Lại hoặc Chấp Nhận. Chọn xong là khóa cứng luôn (+50 Điểm/Xu), người khác không chọn được nữa!
+                </p>
+              </div>
 
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
-              <button
-                type="button"
-                id="admin-start-auction-btn"
-                className="btn btn-primary btn-sm"
-                disabled={Boolean(busyKey)}
-                onClick={handleStartAuction}
-              >
-                <Sparkles size={14} />
-                <span>1. Khóa Túi Mù 2A &amp; Mở Đấu Giá Kín</span>
-              </button>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                <button
+                  type="button"
+                  className={`btn ${phases.blind_box?.status === 'open' ? 'btn-outline' : 'btn-forest'} btn-sm`}
+                  disabled={busyKey === 'blind_box'}
+                  onClick={() =>
+                    togglePhase(
+                      'blind_box',
+                      phases.blind_box?.status === 'open' ? 'closed' : 'open'
+                    )
+                  }
+                >
+                  <span>
+                    {phases.blind_box?.status === 'open'
+                      ? 'Tạm đóng cổng'
+                      : 'Mở cổng ngay'}
+                  </span>
+                </button>
 
-              <button
-                type="button"
-                id="admin-resolve-auction-btn"
-                className="btn btn-forest btn-sm"
-                disabled={Boolean(busyKey) || (phases.auction?.status !== 'open' && auctionResolved)}
-                onClick={handleResolveAuction}
-              >
-                <CheckCircle2 size={14} />
-                <span>2. Chốt Đấu Giá &amp; Mở Chọn Bù 1-1</span>
-              </button>
-
-              <button
-                type="button"
-                id="admin-auto-match-stragglers-btn"
-                className="btn btn-outline btn-sm"
-                disabled={Boolean(busyKey) || stats.pickedCount >= stats.totalActive}
-                onClick={handleAutoMatchStragglers}
-              >
-                <Shuffle size={14} />
-                <span>
-                  3. Ghép ngẫu nhiên tự động người còn sót (
-                  {Math.max(0, stats.totalActive - stats.pickedCount)} người)
-                </span>
-              </button>
+                <button
+                  type="button"
+                  id="admin-auto-match-stragglers-btn"
+                  className="btn btn-outline btn-sm"
+                  disabled={Boolean(busyKey) || stats.pickedCount >= stats.totalActive}
+                  onClick={handleAutoMatchStragglers}
+                >
+                  <Shuffle size={14} />
+                  <span>
+                    Ghép ngẫu nhiên người chưa quay (
+                    {Math.max(0, stats.totalActive - stats.pickedCount)} người)
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
 

@@ -232,8 +232,6 @@ export interface BlindBoxSlotItem {
   label: string;
   settled: boolean;
   lockedByDeadlockGuard: boolean;
-  canPickInFallback: boolean;
-  interestedCount: number;
   hobbiesTags: string[];
   hobbiesNote: string;
   wishlistCount: number;
@@ -242,14 +240,10 @@ export interface BlindBoxSlotItem {
 
 export interface BlindBoxPreviewCandidate extends GuestProfile {
   slotIndex: number;
-  contenderCount?: number;
 }
 
 export interface BlindBoxArenaPayload {
   blindBoxOpen: boolean;
-  auctionOpen: boolean;
-  auctionResolved: boolean;
-  fallbackOpen: boolean;
   hasFinalAssignment: boolean;
   filterTagCost: number;
   boxes: BlindBoxSlotItem[];
@@ -259,9 +253,6 @@ export interface BlindBoxArenaPayload {
     maxRerolls: number;
     nextRerollCost: number | null;
     previewCandidate: BlindBoxPreviewCandidate | null;
-    lockedCandidate: BlindBoxPreviewCandidate | null;
-    bidCoins: number | null;
-    auctionOutcome: string;
   };
 }
 

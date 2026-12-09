@@ -9,11 +9,7 @@ import {
   computeFullLeaderboard,
   getPublicAnonymousTop10,
 } from './pointsEngine.js';
-import {
-  autoMatchRemainingStragglersAdmin,
-  resolveAuctionAdmin,
-  startAuctionPhaseAdmin,
-} from './blindBoxAuction.js';
+import { autoMatchRemainingStragglersAdmin } from './blindBoxAuction.js';
 import { listAllDecryptedAssignments } from './secretSanta.js';
 
 function escapeCsvCell(value) {
@@ -66,36 +62,20 @@ export function registerAdminEventsRoutes({
     }
 
     updateEventPhase(db, phaseKey, patch);
-
-    // Khi BTC mở lại Vòng Quay Chính (2A - blind_box), tự động đóng pha Đấu Giá / Chọn Bù cũ để tránh đè luồng
-    if (phaseKey === 'blind_box' && patch.status === 'open') {
-      updateEventPhase(db, 'auction', {
-        status: 'closed',
-        configPatch: { resolved: false, fallbackOpen: false },
-      });
-    }
-
     return res.json({ phases: getAllEventPhases(db) });
   });
 
-  app.post('/api/admin/auction/start', requireAdmin, (_req, res) => {
-    const result = startAuctionPhaseAdmin(db, cryptoCtx);
-    return res.json({ ok: true, ...result, phases: getAllEventPhases(db) });
-  });
-
-  app.post('/api/admin/auction/resolve', requireAdmin, (_req, res) => {
-    const result = resolveAuctionAdmin(db, cryptoCtx);
-    return res.json({ ok: true, ...result, phases: getAllEventPhases(db) });
-  });
-
-  app.post('/api/admin/auction/auto-match', requireAdmin, (_req, res) => {
+  const handleAutoMatch = (_req, res) => {
     try {
       const result = autoMatchRemainingStragglersAdmin(db, cryptoCtx);
       return res.json({ ok: true, ...result });
     } catch (err) {
       return handleDomainError(err, res);
     }
-  });
+  };
+
+  app.post('/api/admin/blind-box/auto-match', requireAdmin, handleAutoMatch);
+  app.post('/api/admin/auction/auto-match', requireAdmin, handleAutoMatch);
 
   // Admin khóa cổng & chấm điểm hàng loạt Event Đoán Santa (không phạt người bị đoán trúng)
   app.post('/api/admin/detective/score', requireAdmin, (_req, res) => {

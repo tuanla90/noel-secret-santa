@@ -8,12 +8,10 @@ import {
   spendCoins,
 } from './pointsEngine.js';
 import {
-  claimFallbackBlindBox,
   getBlindBoxArenaPayload,
   lockCurrentBlindBoxTarget,
   openOrRerollBlindBox,
   purchaseTagFilterForBlindBox,
-  submitSealedBid,
 } from './blindBoxAuction.js';
 import { registerAdminEventsRoutes } from './adminEventsRoutes.js';
 import {
@@ -305,25 +303,7 @@ export function registerGamificationRoutes({
 
   app.post('/api/events/blind-box/lock', requireGuest, (req, res) => {
     try {
-      lockCurrentBlindBoxTarget(db, req.guest.id);
-      return res.json(refreshGuestPayload(req.guest.id));
-    } catch (err) {
-      return handleDomainError(err, res);
-    }
-  });
-
-  app.post('/api/events/auction/bid', requireGuest, (req, res) => {
-    try {
-      submitSealedBid(db, req.guest.id, req.body?.bidCoins);
-      return res.json(refreshGuestPayload(req.guest.id));
-    } catch (err) {
-      return handleDomainError(err, res);
-    }
-  });
-
-  app.post('/api/events/blind-box/fallback-claim', requireGuest, (req, res) => {
-    try {
-      claimFallbackBlindBox(db, cryptoCtx, req.guest.id, req.body?.slotIndex);
+      lockCurrentBlindBoxTarget(db, cryptoCtx, req.guest.id);
       return res.json(refreshGuestPayload(req.guest.id));
     } catch (err) {
       return handleDomainError(err, res);

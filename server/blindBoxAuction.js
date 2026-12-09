@@ -1,9 +1,8 @@
 import crypto from 'node:crypto';
 import { formatGuestPublicProfile } from './db.js';
-import { getAllEventPhases, updateEventPhase } from './gamificationDb.js';
+import { getAllEventPhases } from './gamificationDb.js';
 import {
   POINT_RULES,
-  PointsError,
   awardMissionPoints,
   spendCoins,
 } from './pointsEngine.js';
@@ -26,7 +25,7 @@ function safeParseArray(raw) {
 }
 
 /**
- * Tạo bản ghi assignment mã hóa AES-256-GCM trực tiếp (dùng khi chốt 1-1 tự động sau Túi Mù / Đấu Giá).
+ * Tạo bản ghi assignment mã hóa AES-256-GCM trực tiếp (dùng khi Admin ghép tự động cuối giờ).
  * @param {import('node:sqlite').DatabaseSync} db Kết nối SQLite
  * @param {object} cryptoCtx Ngữ cảnh mã hóa
  * @param {number} giverId ID người tặng
@@ -85,8 +84,8 @@ export function createEncryptedPairingDirect(
 }
 
 /**
- * Sinh thứ tự 38 Túi Mù cố định riêng cho từng người chơi (mỗi người thấy một trật tự khác nhau
- * để ngồi cạnh nhau cũng không lộ Túi số #05 là ai, và không lộ guestId ra network).
+ * Sinh thứ tự 38 Hồ Sơ cố định riêng cho từng người chơi (mỗi người thấy một trật tự khác nhau
+ * để ngồi cạnh nhau cũng không lộ Hồ sơ #05 là ai, và không lộ guestId ra network).
  * @param {Array<Record<string, unknown>>} activeGuests Danh sách khách đang active
  * @param {number} giverId ID người chơi
  */
@@ -127,7 +126,8 @@ function getOrCreateBlindBoxState(db, giverId) {
 }
 
 /**
- * Xây dựng dữ liệu Sàn Túi Mù + Đấu Giá Kín + Chọn Bù cho một người chơi.
+ * Xây dựng dữ liệu Vòng Quay May Mắn + Bộ Lọc Sở Thích cho một người chơi.
+ * Ai đã được người khác bấm Chấp Nhận sẽ khóa ngay (`settled = true`, hiển thị Disabled).
  * @param {import('node:sqlite').DatabaseSync} db Kết nối SQLite
  * @param {object} cryptoCtx Ngữ cảnh mã hóa
  * @param {number} giverId ID người chơi
@@ -135,9 +135,6 @@ function getOrCreateBlindBoxState(db, giverId) {
 export function getBlindBoxArenaPayload(db, cryptoCtx, giverId) {
   const phases = getAllEventPhases(db);
   const blindBoxOpen = phases.blind_box?.status === 'open';
-  const auctionOpen = !blindBoxOpen && phases.auction?.status === 'open';
-  const auctionResolved = !blindBoxOpen && Boolean(phases.auction?.config?.resolved);
-  const fallbackOpen = !blindBoxOpen && Boolean(phases.auction?.config?.fallbackOpen);
 
   const activeGuests = db
     .prepare('SELECT * FROM guests WHERE active = 1 ORDER BY id ASC')
@@ -153,31 +150,13 @@ export function getBlindBoxArenaPayload(db, cryptoCtx, giverId) {
     (a) => a.giverId === Number(giverId)
   );
 
-  const allStates = db.prepare('SELECT * FROM blind_box_states').all();
-  const interestedCountMap = new Map();
-  const lockedContenderCountMap = new Map();
-
-  for (const st of allStates) {
-    const gid = Number(st.giver_id);
-    if (!activeIds.has(gid)) continue;
-    const lockedId = st.locked_target_id ? Number(st.locked_target_id) : null;
-    const previewId = st.preview_recipient_id
-      ? Number(st.preview_recipient_id)
-      : null;
-    const activeTarget = lockedId || previewId;
-    if (activeTarget && !settledRecipientIds.has(activeTarget)) {
-      interestedCountMap.set(
-        activeTarget,
-        (interestedCountMap.get(activeTarget) || 0) + 1
-      );
-    }
-    if (lockedId && !settledRecipientIds.has(lockedId)) {
-      lockedContenderCountMap.set(
-        lockedId,
-        (lockedContenderCountMap.get(lockedId) || 0) + 1
-      );
-    }
-  }
+  const eligibleIdSet = !hasFinalAssignment
+    ? new Set(
+        computeEligibleRecipients(db, cryptoCtx, giverId).eligible.map((g) =>
+          Number(g.id)
+        )
+      )
+    : new Set();
 
   const myRawState = getOrCreateBlindBoxState(db, giverId);
   const purchasedTags = safeParseArray(myRawState.purchased_tags_json).map((t) =>
@@ -186,32 +165,21 @@ export function getBlindBoxArenaPayload(db, cryptoCtx, giverId) {
   const purchasedSet = new Set(purchasedTags);
 
   const shuffled = computeShuffledBoxesForGiver(activeGuests, giverId);
-  const fallbackEligibleSet = fallbackOpen && !hasFinalAssignment
-    ? new Set(
-        computeEligibleRecipients(db, cryptoCtx, giverId).eligible.map((g) =>
-          Number(g.id)
-        )
-      )
-    : new Set();
 
   const boxes = shuffled.map((slot) => {
     const rid = Number(slot.profile.id);
     const settled = settledRecipientIds.has(rid);
+    const lockedByDeadlockGuard =
+      !hasFinalAssignment && !settled && !eligibleIdSet.has(rid);
     const matchedPurchasedTags = slot.profile.hobbiesTags.filter((t) =>
       purchasedSet.has(t)
     );
-    const canPickInFallback =
-      fallbackOpen && !hasFinalAssignment && fallbackEligibleSet.has(rid);
-    const lockedByDeadlockGuard =
-      fallbackOpen && !hasFinalAssignment && !settled && !canPickInFallback;
 
     return {
       slotIndex: slot.slotIndex,
       label: `Hồ sơ #${String(slot.slotIndex).padStart(2, '0')}`,
       settled,
       lockedByDeadlockGuard,
-      canPickInFallback,
-      interestedCount: settled ? 0 : interestedCountMap.get(rid) || 0,
       hobbiesTags: slot.profile.hobbiesTags,
       hobbiesNote: slot.profile.hobbiesNote,
       wishlistCount: slot.profile.wishlist.length,
@@ -222,13 +190,16 @@ export function getBlindBoxArenaPayload(db, cryptoCtx, giverId) {
   const findSlotByRecipientId = (rid) =>
     shuffled.find((s) => Number(s.profile.id) === Number(rid)) || null;
 
-  const previewSlot =
-    !myRawState.locked_target_id && myRawState.preview_recipient_id
-      ? findSlotByRecipientId(myRawState.preview_recipient_id)
-      : null;
-  const lockedSlot = myRawState.locked_target_id
-    ? findSlotByRecipientId(myRawState.locked_target_id)
+  const rawPreviewId = myRawState.preview_recipient_id
+    ? Number(myRawState.preview_recipient_id)
     : null;
+  const previewStillAvailable =
+    rawPreviewId !== null && eligibleIdSet.has(rawPreviewId);
+
+  const previewSlot =
+    !hasFinalAssignment && previewStillAvailable
+      ? findSlotByRecipientId(rawPreviewId)
+      : null;
 
   const rerollCount = Number(myRawState.reroll_count || 0);
   const nextRerollCost =
@@ -240,9 +211,6 @@ export function getBlindBoxArenaPayload(db, cryptoCtx, giverId) {
 
   return {
     blindBoxOpen,
-    auctionOpen,
-    auctionResolved,
-    fallbackOpen,
     hasFinalAssignment,
     filterTagCost: POINT_RULES.COST_FILTER_TAG,
     boxes,
@@ -255,36 +223,19 @@ export function getBlindBoxArenaPayload(db, cryptoCtx, giverId) {
         ? {
             ...previewSlot.profile,
             slotIndex: previewSlot.slotIndex,
-            contenderCount:
-              interestedCountMap.get(Number(previewSlot.profile.id)) || 1,
           }
         : null,
-      lockedCandidate: lockedSlot
-        ? {
-            ...lockedSlot.profile,
-            slotIndex: lockedSlot.slotIndex,
-            contenderCount:
-              lockedContenderCountMap.get(Number(lockedSlot.profile.id)) || 1,
-          }
-        : null,
-      bidCoins:
-        myRawState.bid_coins !== null && myRawState.bid_coins !== undefined
-          ? Number(myRawState.bid_coins)
-          : null,
-      auctionOutcome: String(myRawState.auction_outcome || 'pending'),
     },
   };
 }
 
 /**
- * Mua bộ lọc 1 Tag sở thích (30 Xu) để làm sáng các Túi Mù có sở thích đó.
- * Nếu không có túi trống nào khớp Tag, không trừ Xu.
+ * Mua bộ lọc 1 Tag sở thích (30 Xu) để thu nhỏ số người trong Vòng Quay May Mắn.
+ * Nếu không có hồ sơ hợp lệ nào khớp Tag, không trừ Xu.
  */
 export function purchaseTagFilterForBlindBox(db, cryptoCtx, giverId, rawTag) {
   const phases = getAllEventPhases(db);
-  const blindBoxOpen = phases.blind_box?.status === 'open';
-  const fallbackOpen = !blindBoxOpen && Boolean(phases.auction?.config?.fallbackOpen);
-  if (!blindBoxOpen && !fallbackOpen) {
+  if (phases.blind_box?.status !== 'open') {
     throw new SecretSantaError(
       403,
       'Vòng Quay Secret Santa hiện chưa mở hoặc đã khép lại.'
@@ -295,40 +246,35 @@ export function purchaseTagFilterForBlindBox(db, cryptoCtx, giverId, rawTag) {
     throw new SecretSantaError(400, 'Vui lòng chọn một thẻ sở thích để lọc.');
   }
 
-  const state = getOrCreateBlindBoxState(db, giverId);
-  if (state.locked_target_id) {
+  const assignments = listAllDecryptedAssignments(db, cryptoCtx);
+  if (assignments.some((a) => a.giverId === Number(giverId))) {
     throw new SecretSantaError(
       409,
-      'Bạn đã chốt đăng ký mục tiêu rồi nên không cần mua thêm bộ lọc.'
+      'Bạn đã chốt người nhận rồi nên không cần mua thêm bộ lọc.'
     );
   }
 
+  const state = getOrCreateBlindBoxState(db, giverId);
   const purchased = safeParseArray(state.purchased_tags_json).map(String);
   if (purchased.includes(tag)) {
     return { charged: 0, matchedCount: 0, alreadyOwned: true };
   }
 
+  const eligibleIdSet = new Set(
+    computeEligibleRecipients(db, cryptoCtx, giverId).eligible.map((g) =>
+      Number(g.id)
+    )
+  );
   const activeGuests = db
     .prepare('SELECT * FROM guests WHERE active = 1 ORDER BY id ASC')
     .all()
     .map((r) => ({ ...r }));
-  const settledIds = new Set(
-    listAllDecryptedAssignments(db, cryptoCtx).map((a) => a.recipientId)
-  );
-  const fallbackEligibleSet = fallbackOpen
-    ? new Set(
-        computeEligibleRecipients(db, cryptoCtx, giverId).eligible.map((g) =>
-          Number(g.id)
-        )
-      )
-    : null;
   const shuffled = computeShuffledBoxesForGiver(activeGuests, giverId);
-  const matchedCount = shuffled.filter((s) => {
-    const rid = Number(s.profile.id);
-    if (settledIds.has(rid)) return false;
-    if (fallbackEligibleSet && !fallbackEligibleSet.has(rid)) return false;
-    return s.profile.hobbiesTags.includes(tag);
-  }).length;
+  const matchedCount = shuffled.filter(
+    (s) =>
+      eligibleIdSet.has(Number(s.profile.id)) &&
+      s.profile.hobbiesTags.includes(tag)
+  ).length;
 
   if (matchedCount === 0) {
     return { charged: 0, matchedCount: 0, alreadyOwned: false };
@@ -340,7 +286,7 @@ export function purchaseTagFilterForBlindBox(db, cryptoCtx, giverId, rawTag) {
       guestId: giverId,
       eventKey: 'blind_box_filter',
       coinsCost: POINT_RULES.COST_FILTER_TAG,
-      reason: `Mua bộ lọc Túi Mù theo sở thích "${tag}"`,
+      reason: `Mua bộ lọc Vòng Quay theo sở thích "${tag}"`,
     });
     const nextTags = [...purchased, tag];
     db.prepare(
@@ -363,7 +309,8 @@ export function purchaseTagFilterForBlindBox(db, cryptoCtx, giverId, rawTag) {
 }
 
 /**
- * Xé thử 1 Túi Mù (lần đầu 0 Xu) hoặc Reroll đổi sang Túi Mù khác (lần 1: 50 Xu, lần 2: 80 Xu).
+ * Quay Vòng Quay May Mắn (lần đầu 0 Xu) hoặc Reroll đổi sang ứng viên khác (lần 1: 50 Xu, lần 2: 80 Xu).
+ * Chỉ bốc trong các ứng viên chưa bị ai chốt và hợp lệ chống kẹt cặp cuối.
  */
 export function openOrRerollBlindBox(
   db,
@@ -372,23 +319,19 @@ export function openOrRerollBlindBox(
   { slotIndex, isReroll = false, activeFilterTags = [] }
 ) {
   const phases = getAllEventPhases(db);
-  const blindBoxOpen = phases.blind_box?.status === 'open';
-  const fallbackOpen = !blindBoxOpen && Boolean(phases.auction?.config?.fallbackOpen);
-  if (!blindBoxOpen && !fallbackOpen) {
+  if (phases.blind_box?.status !== 'open') {
     throw new SecretSantaError(
       403,
       'Vòng Quay Secret Santa hiện chưa được BTC mở hoặc đã khép lại.'
     );
   }
 
-  const state = getOrCreateBlindBoxState(db, giverId);
-  if (state.locked_target_id) {
-    throw new SecretSantaError(
-      409,
-      'Bạn đã chốt mục tiêu rồi, không thể quay thêm.'
-    );
+  const assignments = listAllDecryptedAssignments(db, cryptoCtx);
+  if (assignments.some((a) => a.giverId === Number(giverId))) {
+    throw new SecretSantaError(409, 'Bạn đã khóa người nhận chính thức rồi.');
   }
 
+  const state = getOrCreateBlindBoxState(db, giverId);
   const purchasedSet = new Set(
     safeParseArray(state.purchased_tags_json).map(String)
   );
@@ -398,29 +341,19 @@ export function openOrRerollBlindBox(
         .filter((t) => t && purchasedSet.has(t))
     : [];
 
+  const eligibleIdSet = new Set(
+    computeEligibleRecipients(db, cryptoCtx, giverId).eligible.map((g) =>
+      Number(g.id)
+    )
+  );
   const activeGuests = db
     .prepare('SELECT * FROM guests WHERE active = 1 ORDER BY id ASC')
     .all()
     .map((r) => ({ ...r }));
-  const assignments = listAllDecryptedAssignments(db, cryptoCtx);
-  if (assignments.some((a) => a.giverId === Number(giverId))) {
-    throw new SecretSantaError(409, 'Bạn đã có người nhận chính thức rồi.');
-  }
-  const settledIds = new Set(assignments.map((a) => a.recipientId));
-  const fallbackEligibleSet = fallbackOpen
-    ? new Set(
-        computeEligibleRecipients(db, cryptoCtx, giverId).eligible.map((g) =>
-          Number(g.id)
-        )
-      )
-    : null;
   const shuffled = computeShuffledBoxesForGiver(activeGuests, giverId);
-  let availableSlots = shuffled.filter((s) => {
-    const rid = Number(s.profile.id);
-    if (settledIds.has(rid)) return false;
-    if (fallbackEligibleSet && !fallbackEligibleSet.has(rid)) return false;
-    return true;
-  });
+  let availableSlots = shuffled.filter((s) =>
+    eligibleIdSet.has(Number(s.profile.id))
+  );
 
   if (requestedTags.length > 0) {
     availableSlots = availableSlots.filter((s) =>
@@ -435,11 +368,17 @@ export function openOrRerollBlindBox(
     );
   }
 
-  const hasCurrentPreview = Boolean(state.preview_recipient_id);
+  // Nếu ứng viên đang preview vừa bị người khác nhanh tay khóa mất thì cho quay lại miễn phí (không tính là reroll)
+  const currentPreviewId = state.preview_recipient_id
+    ? Number(state.preview_recipient_id)
+    : null;
+  const hasCurrentPreview =
+    currentPreviewId !== null && eligibleIdSet.has(currentPreviewId);
+
   if (hasCurrentPreview && !isReroll) {
     throw new SecretSantaError(
       409,
-      'Bạn đang mở xem 1 Túi Mù. Hãy bấm Chốt mục tiêu này hoặc dùng Xu bấm Reroll sang túi khác.'
+      'Bạn đang có kết quả vừa quay. Hãy bấm Chấp Nhận để khóa người nhận hoặc dùng Xu bấm Quay Lại.'
     );
   }
 
@@ -447,7 +386,7 @@ export function openOrRerollBlindBox(
   if (hasCurrentPreview && rerollCount >= 2) {
     throw new SecretSantaError(
       400,
-      'Bạn đã dùng hết tối đa 2 lượt Reroll. Hãy bấm Chốt mục tiêu hiện tại nhé!'
+      'Bạn đã dùng hết tối đa 2 lượt Quay Lại. Hãy bấm Chấp Nhận người nhận hiện tại nhé!'
     );
   }
 
@@ -460,32 +399,32 @@ export function openOrRerollBlindBox(
     if (!targetSlot) {
       throw new SecretSantaError(
         400,
-        'Túi Mù này không hợp lệ hoặc đã chốt chủ nhân.'
+        'Hồ sơ này không hợp lệ hoặc vừa được người khác chốt.'
       );
     }
     if (
       hasCurrentPreview &&
-      Number(targetSlot.profile.id) === Number(state.preview_recipient_id)
+      Number(targetSlot.profile.id) === currentPreviewId
     ) {
       throw new SecretSantaError(
         400,
-        'Bạn đang mở chính Túi Mù này rồi — hãy chọn một Túi Mù khác để Reroll.'
+        'Bạn đang mở chính hồ sơ này rồi — hãy quay lại sang hồ sơ khác.'
       );
     }
   } else {
     const unseen = availableSlots.filter(
       (s) =>
         !seenIds.includes(Number(s.profile.id)) &&
-        Number(s.profile.id) !== Number(state.preview_recipient_id)
+        Number(s.profile.id) !== currentPreviewId
     );
     const pool =
       unseen.length > 0
         ? unseen
         : availableSlots.filter(
-            (s) => Number(s.profile.id) !== Number(state.preview_recipient_id)
+            (s) => Number(s.profile.id) !== currentPreviewId
           );
     if (pool.length === 0) {
-      throw new SecretSantaError(409, 'Không còn Túi Mù khác để Reroll.');
+      throw new SecretSantaError(409, 'Không còn hồ sơ khác để Quay Lại.');
     }
     targetSlot = pool[crypto.randomInt(pool.length)];
   }
@@ -503,7 +442,7 @@ export function openOrRerollBlindBox(
         guestId: giverId,
         eventKey: 'blind_box_reroll',
         coinsCost: cost,
-        reason: `Reroll đổi Túi Mù lần ${rerollCount + 1}`,
+        reason: `Quay lại Vòng Quay May Mắn lần ${rerollCount + 1}`,
       });
     }
     const nextSeen = Array.from(
@@ -535,362 +474,58 @@ export function openOrRerollBlindBox(
 }
 
 /**
- * Chốt đăng ký mục tiêu Túi Mù đang mở xem ở Nhịp 2A (+50 Điểm & +50 Xu).
+ * Người chơi bấm "Chấp Nhận": Khóa cứng ngay cặp ghép 1-1 (`assignments`),
+ * cộng +50 Điểm & +50 Xu, và vô hiệu hóa ứng viên này để người khác không chọn được nữa.
  */
-export function lockCurrentBlindBoxTarget(db, giverId) {
+export function lockCurrentBlindBoxTarget(db, cryptoCtx, giverId) {
   const phases = getAllEventPhases(db);
   if (phases.blind_box?.status !== 'open') {
     throw new SecretSantaError(
       403,
-      'Sàn Túi Mù hiện không mở để chốt mục tiêu.'
+      'Vòng Quay Secret Santa hiện không mở để chốt người nhận.'
     );
   }
+
   const state = getOrCreateBlindBoxState(db, giverId);
-  if (state.locked_target_id) {
-    throw new SecretSantaError(409, 'Bạn đã chốt mục tiêu Túi Mù trước đó rồi.');
-  }
   if (!state.preview_recipient_id) {
     throw new SecretSantaError(
       400,
-      'Vui lòng chọn và xé 1 Túi Mù trước khi bấm Chốt.'
+      'Vui lòng bấm quay Vòng Quay May Mắn trước khi bấm Chấp Nhận.'
     );
   }
 
-  const now = new Date().toISOString();
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  const targetId = Number(state.preview_recipient_id);
+  const { eligible } = computeEligibleRecipients(db, cryptoCtx, giverId);
+  const stillAvailable = eligible.some((g) => Number(g.id) === targetId);
+  if (!stillAvailable) {
     db.prepare(
-      `UPDATE blind_box_states
-       SET locked_target_id = ?, locked_at = ?, auction_outcome = 'pending', updated_at = ?
-       WHERE giver_id = ?`
-    ).run(Number(state.preview_recipient_id), now, now, giverId);
-
-    awardMissionPoints(db, {
-      guestId: giverId,
-      eventKey: 'blind_box_lock',
-      xp: POINT_RULES.BLIND_BOX_LOCK.xp,
-      coins: POINT_RULES.BLIND_BOX_LOCK.coins,
-      reason: 'Hoàn thành chốt mục tiêu tại Sàn Túi Mù',
-      dedupeKey: `blind_box_lock:${giverId}`,
-    });
-    db.exec('COMMIT');
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK');
-    } catch {
-      // ignore
-    }
-    throw err;
-  }
-}
-
-/**
- * Admin chuyển từ Sàn Túi Mù (2A) sang Phiên Đấu Giá Kín (2B):
- * - Cặp 1-1 không đụng hàng: tự động khóa cứng thành công (0 mất thêm Xu).
- * - Mục tiêu có >= 2 Santa cùng chọn: đưa vào trạng thái 'in_auction'.
- */
-export function startAuctionPhaseAdmin(db, cryptoCtx) {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    updateEventPhase(db, 'blind_box', { status: 'closed' });
-
-    const activeIds = new Set(
-      db
-        .prepare('SELECT id FROM guests WHERE active = 1')
-        .all()
-        .map((r) => Number(r.id))
-    );
-    const assignments = listAllDecryptedAssignments(db, cryptoCtx);
-    const assignedGivers = new Set(assignments.map((a) => a.giverId));
-    const settledRecipients = new Set(assignments.map((a) => a.recipientId));
-
-    const lockedRows = db
-      .prepare(
-        'SELECT * FROM blind_box_states WHERE locked_target_id IS NOT NULL ORDER BY locked_at ASC, giver_id ASC'
-      )
-      .all()
-      .filter(
-        (r) =>
-          activeIds.has(Number(r.giver_id)) &&
-          activeIds.has(Number(r.locked_target_id)) &&
-          !assignedGivers.has(Number(r.giver_id))
-      );
-
-    const byTarget = new Map();
-    for (const row of lockedRows) {
-      const tid = Number(row.locked_target_id);
-      if (!byTarget.has(tid)) byTarget.set(tid, []);
-      byTarget.get(tid).push(row);
-    }
-
-    let autoLockedCount = 0;
-    let contestedTargetsCount = 0;
-    let auctionBiddersCount = 0;
-    const now = new Date().toISOString();
-
-    for (const [targetId, contenders] of byTarget.entries()) {
-      if (settledRecipients.has(targetId)) {
-        for (const c of contenders) {
-          db.prepare(
-            "UPDATE blind_box_states SET auction_outcome = 'lost_auction', locked_target_id = NULL, preview_recipient_id = NULL, updated_at = ? WHERE giver_id = ?"
-          ).run(now, Number(c.giver_id));
-        }
-        continue;
-      }
-
-      if (contenders.length === 1) {
-        const sole = contenders[0];
-        createEncryptedPairingDirect(
-          db,
-          cryptoCtx,
-          Number(sole.giver_id),
-          targetId,
-          'manual'
-        );
-        settledRecipients.add(targetId);
-        db.prepare(
-          "UPDATE blind_box_states SET auction_outcome = 'won_uncontested', updated_at = ? WHERE giver_id = ?"
-        ).run(now, Number(sole.giver_id));
-        autoLockedCount += 1;
-      } else {
-        contestedTargetsCount += 1;
-        auctionBiddersCount += contenders.length;
-        for (const c of contenders) {
-          db.prepare(
-            "UPDATE blind_box_states SET auction_outcome = 'in_auction', updated_at = ? WHERE giver_id = ?"
-          ).run(now, Number(c.giver_id));
-        }
-      }
-    }
-
-    const noContests = contestedTargetsCount === 0;
-    updateEventPhase(db, 'auction', {
-      status: 'open',
-      configPatch: {
-        resolved: noContests,
-        fallbackOpen: noContests,
-      },
-    });
-
-    db.exec('COMMIT');
-    return {
-      autoLockedCount,
-      contestedTargetsCount,
-      auctionBiddersCount,
-      autoOpenedFallback: noContests,
-    };
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK');
-    } catch {
-      // ignore
-    }
-    throw err;
-  }
-}
-
-/**
- * Người chơi đang trong diện trùng mục tiêu đặt giá Xu kín (Sealed Bid).
- */
-export function submitSealedBid(db, giverId, rawBidCoins) {
-  const phases = getAllEventPhases(db);
-  if (
-    phases.auction?.status !== 'open' ||
-    Boolean(phases.auction?.config?.resolved)
-  ) {
+      'UPDATE blind_box_states SET preview_recipient_id = NULL, updated_at = ? WHERE giver_id = ?'
+    ).run(new Date().toISOString(), giverId);
     throw new SecretSantaError(
-      403,
-      'Phiên Đấu Giá Kín hiện chưa mở hoặc đã kết thúc.'
+      409,
+      'Đồng nghiệp này vừa được một Santa khác nhanh tay khóa trước! Hệ thống đã mở lại lượt quay miễn phí (không trừ Xu) để bạn quay người khác ngay.'
     );
   }
 
-  const state = getOrCreateBlindBoxState(db, giverId);
-  if (state.auction_outcome !== 'in_auction' || !state.locked_target_id) {
-    throw new SecretSantaError(
-      400,
-      'Bạn không nằm trong danh sách cần đấu giá mục tiêu.'
-    );
-  }
-
-  const bid = Math.trunc(Number(rawBidCoins));
-  if (!Number.isFinite(bid) || bid < 0) {
-    throw new PointsError(400, 'Số Xu đặt đấu giá phải là số nguyên từ 0 trở lên.');
-  }
-
-  const guestRow = db
-    .prepare('SELECT coins_balance FROM guests WHERE id = ?')
-    .get(giverId);
-  const balance = Number(guestRow?.coins_balance || 0);
-  if (bid > balance) {
-    throw new PointsError(
-      400,
-      `Bạn chỉ có tối đa ${balance} Xu khả dụng để đặt đấu giá.`
-    );
-  }
+  const assignment = claimRecipient(db, cryptoCtx, giverId, 'manual', targetId);
 
   const now = new Date().toISOString();
   db.prepare(
-    'UPDATE blind_box_states SET bid_coins = ?, bid_at = ?, updated_at = ? WHERE giver_id = ?'
-  ).run(bid, now, now, giverId);
-
-  return { bidCoins: bid };
-}
-
-/**
- * Admin chốt Phiên Đấu Giá Kín -> Xác định người thắng (trừ Xu đã bid), hoàn 100% Xu cho người thua và mở Vòng Chọn Bù 1-1.
- */
-export function resolveAuctionAdmin(db, cryptoCtx) {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const assignments = listAllDecryptedAssignments(db, cryptoCtx);
-    const settledRecipients = new Set(assignments.map((a) => a.recipientId));
-    const assignedGivers = new Set(assignments.map((a) => a.giverId));
-
-    const rows = db
-      .prepare(
-        `SELECT b.*, g.coins_balance
-         FROM blind_box_states b
-         JOIN guests g ON g.id = b.giver_id
-         WHERE b.auction_outcome = 'in_auction'
-           AND b.locked_target_id IS NOT NULL
-           AND g.active = 1`
-      )
-      .all();
-
-    const byTarget = new Map();
-    for (const r of rows) {
-      if (assignedGivers.has(Number(r.giver_id))) continue;
-      const tid = Number(r.locked_target_id);
-      if (!byTarget.has(tid)) byTarget.set(tid, []);
-      byTarget.get(tid).push(r);
-    }
-
-    let winnersCount = 0;
-    let losersCount = 0;
-    const now = new Date().toISOString();
-
-    for (const [targetId, contenders] of byTarget.entries()) {
-      if (settledRecipients.has(targetId) || contenders.length === 0) {
-        for (const c of contenders) {
-          db.prepare(
-            "UPDATE blind_box_states SET auction_outcome = 'lost_auction', locked_target_id = NULL, preview_recipient_id = NULL, updated_at = ? WHERE giver_id = ?"
-          ).run(now, Number(c.giver_id));
-          losersCount += 1;
-        }
-        continue;
-      }
-
-      const withEffectiveBid = contenders.map((c) => ({
-        ...c,
-        effectiveBid: Math.max(
-          0,
-          Math.min(Number(c.bid_coins || 0), Number(c.coins_balance || 0))
-        ),
-      }));
-
-      withEffectiveBid.sort((a, b) => {
-        if (b.effectiveBid !== a.effectiveBid) {
-          return b.effectiveBid - a.effectiveBid;
-        }
-        const timeA = String(a.locked_at || '');
-        const timeB = String(b.locked_at || '');
-        if (timeA !== timeB) return timeA.localeCompare(timeB);
-        return Number(a.giver_id) - Number(b.giver_id);
-      });
-
-      const winner = withEffectiveBid[0];
-      const losers = withEffectiveBid.slice(1);
-
-      if (winner.effectiveBid > 0) {
-        spendCoins(db, {
-          guestId: Number(winner.giver_id),
-          eventKey: 'auction_win',
-          coinsCost: winner.effectiveBid,
-          reason: `Thắng đấu giá kín mục tiêu Secret Santa (${winner.effectiveBid} Xu)`,
-        });
-      }
-
-      createEncryptedPairingDirect(
-        db,
-        cryptoCtx,
-        Number(winner.giver_id),
-        targetId,
-        'manual'
-      );
-      settledRecipients.add(targetId);
-
-      db.prepare(
-        "UPDATE blind_box_states SET auction_outcome = 'won_auction', updated_at = ? WHERE giver_id = ?"
-      ).run(now, Number(winner.giver_id));
-      winnersCount += 1;
-
-      for (const loser of losers) {
-        db.prepare(
-          "UPDATE blind_box_states SET auction_outcome = 'lost_auction', locked_target_id = NULL, preview_recipient_id = NULL, updated_at = ? WHERE giver_id = ?"
-        ).run(now, Number(loser.giver_id));
-        losersCount += 1;
-      }
-    }
-
-    updateEventPhase(db, 'auction', {
-      status: 'open',
-      configPatch: { resolved: true, fallbackOpen: true },
-    });
-
-    db.exec('COMMIT');
-    return { winnersCount, losersCount };
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK');
-    } catch {
-      // ignore
-    }
-    throw err;
-  }
-}
-
-/**
- * Người thua đấu giá (hoặc người chưa kịp chọn ở 2A) bấm chọn trực tiếp 1 Túi Mù chưa bị Disable ở Vòng Chọn Bù 1-1.
- */
-export function claimFallbackBlindBox(db, cryptoCtx, giverId, slotIndex) {
-  const phases = getAllEventPhases(db);
-  if (!phases.auction?.config?.fallbackOpen) {
-    throw new SecretSantaError(
-      403,
-      'Vòng Chọn Bù 1-1 hiện chưa mở. Vui lòng đợi BTC chốt phiên Đấu Giá.'
-    );
-  }
-
-  const activeGuests = db
-    .prepare('SELECT * FROM guests WHERE active = 1 ORDER BY id ASC')
-    .all()
-    .map((r) => ({ ...r }));
-  const shuffled = computeShuffledBoxesForGiver(activeGuests, giverId);
-  const slot = shuffled.find((s) => s.slotIndex === Number(slotIndex));
-  if (!slot) {
-    throw new SecretSantaError(400, 'Túi Mù đã chọn không tồn tại.');
-  }
-
-  const assignment = claimRecipient(
-    db,
-    cryptoCtx,
-    giverId,
-    'manual',
-    Number(slot.profile.id)
-  );
-
-  const now = new Date().toISOString();
-  getOrCreateBlindBoxState(db, giverId);
-  db.prepare(
-    "UPDATE blind_box_states SET auction_outcome = 'fallback_picked', preview_recipient_id = NULL, locked_target_id = ?, updated_at = ? WHERE giver_id = ?"
-  ).run(Number(slot.profile.id), now, giverId);
+    `UPDATE blind_box_states
+     SET preview_recipient_id = NULL,
+         locked_target_id = ?,
+         locked_at = ?,
+         auction_outcome = 'locked',
+         updated_at = ?
+     WHERE giver_id = ?`
+  ).run(targetId, now, now, giverId);
 
   awardMissionPoints(db, {
     guestId: giverId,
     eventKey: 'blind_box_lock',
     xp: POINT_RULES.BLIND_BOX_LOCK.xp,
     coins: POINT_RULES.BLIND_BOX_LOCK.coins,
-    reason: 'Hoàn thành chọn Túi Mù ở Vòng Chọn Bù',
+    reason: 'Hoàn thành chốt người nhận tại Vòng Quay Secret Santa',
     dedupeKey: `blind_box_lock:${giverId}`,
   });
 
@@ -898,7 +533,7 @@ export function claimFallbackBlindBox(db, cryptoCtx, giverId, slotIndex) {
 }
 
 /**
- * Admin tự động ghép ngẫu nhiên 1-1 (derangement không ai trùng chính mình) cho toàn bộ những người còn sót cuối giờ.
+ * Admin tự động ghép ngẫu nhiên 1-1 (derangement không ai trùng chính mình) cho toàn bộ những người chưa quay cuối giờ.
  */
 export function autoMatchRemainingStragglersAdmin(db, cryptoCtx) {
   db.exec('BEGIN IMMEDIATE');
@@ -935,7 +570,6 @@ export function autoMatchRemainingStragglersAdmin(db, cryptoCtx) {
       );
     }
 
-    // Xáo ngẫu nhiên danh sách người nhận rồi sửa điểm tự trùng (derangement)
     const pool = [...recipients];
     for (let i = pool.length - 1; i > 0; i--) {
       const j = crypto.randomInt(i + 1);

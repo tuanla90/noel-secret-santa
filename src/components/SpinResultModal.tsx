@@ -6,18 +6,16 @@ import {
   Gift,
   RefreshCw,
   Sparkles,
-  Users,
   X,
 } from 'lucide-react';
 import type { BlindBoxPreviewCandidate } from '../types';
 
 /**
- * Thuộc tính cho Popup thông báo kết quả Vòng Quay May Mắn (cho phép chọn Quay Lại hoặc Chấp Nhận).
+ * Thuộc tính cho Popup thông báo kết quả Vòng Quay May Mắn (cho phép chọn Quay Lại hoặc Chấp Nhận & Khóa Luôn).
  */
 export interface SpinResultModalProps {
   open: boolean;
   candidate: BlindBoxPreviewCandidate | null;
-  isFallbackMode: boolean;
   coinsBalance: number;
   rerollCount: number;
   maxRerolls: number;
@@ -32,12 +30,11 @@ export interface SpinResultModalProps {
 
 /**
  * Popup thông báo kết quả sau khi kim Vòng Quay dừng lại: hiển thị đầy đủ hồ sơ đồng nghiệp vừa trúng
- * và cho phép người chơi quyết định "Quay Lại (Reroll)" bằng Xu hoặc "Chấp Nhận Người Nhận Này".
+ * và cho phép người chơi quyết định "Quay Lại (Reroll)" bằng Xu hoặc "Chấp Nhận & Khóa Luôn" (người khác không chọn được nữa).
  */
 export function SpinResultModal({
   open,
   candidate,
-  isFallbackMode,
   coinsBalance,
   rerollCount,
   maxRerolls,
@@ -150,14 +147,6 @@ export function SpinResultModal({
             <Coins size={12} />
             <span>Ví Xu hiện có: {coinsBalance} Xu</span>
           </span>
-          {!isFallbackMode && (
-            <span className="badge badge-warn">
-              <Users size={12} />
-              <span>
-                Đang có {candidate.contenderCount || 1} Santa nhắm hồ sơ này
-              </span>
-            </span>
-          )}
           <span className="badge badge-neutral">
             <span>Lượt Quay Lại còn: {remainingRerolls}/{maxRerolls}</span>
           </span>
@@ -253,9 +242,7 @@ export function SpinResultModal({
         </div>
 
         <p className="field-hint" style={{ marginBottom: '14px' }}>
-          {isFallbackMode
-            ? 'Hãy quyết định: Bấm "Chấp Nhận" để nhận tặng quà 1-1 chính thức cho đồng nghiệp này (+50 Điểm & +50 Xu), hoặc dùng Xu bấm "Quay Lại" để đổi sang người khác.'
-            : 'Hãy quyết định: Bấm "Chấp Nhận" để chốt đăng ký mục tiêu này (+50 Điểm & +50 Xu), hoặc dùng Xu bấm "Quay Lại" nếu muốn tìm người hợp gu hơn.'}
+          Hãy quyết định: Bấm <strong>Chấp Nhận &amp; Khóa Luôn</strong> để chốt cứng người nhận này ngay lập tức (+50 Điểm &amp; +50 Xu — người khác sẽ không thể chọn được nữa), hoặc dùng Xu bấm <strong>Quay Lại</strong> để đổi sang người khác.
         </p>
 
         {errorText && (
@@ -304,8 +291,8 @@ export function SpinResultModal({
             <CheckCircle2 size={17} />
             <span>
               {busy
-                ? 'Đang xác nhận...'
-                : 'Chấp Nhận Người Nhận Này (+50 Điểm & +50 Xu)'}
+                ? 'Đang khóa cặp ghép...'
+                : 'Chấp Nhận & Khóa Luôn (+50 Điểm & +50 Xu)'}
             </span>
           </button>
         </div>
