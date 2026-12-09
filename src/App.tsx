@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 import { AdminPage } from './components/AdminPage';
 import { AnonymousHintsWall } from './components/AnonymousHintsWall';
+import { EventRulesPage } from './components/EventRulesPage';
 import { Header } from './components/Header';
 import { HeroInvitation } from './components/HeroInvitation';
 import { MilestoneAndInfo } from './components/MilestoneSection';
@@ -9,13 +10,23 @@ import { SecretSantaSection } from './components/SecretSantaSection';
 import { SnowCanvas } from './components/SnowCanvas';
 import type { MePayload, PublicOverviewResponse, SecretHintPublic } from './types';
 
-function getCurrentPath(): string {
+type AppRoute = '/' | '/rules' | '/admin';
+
+function resolveAppRoute(pathname: string): AppRoute {
+  if (pathname.startsWith('/admin')) return '/admin';
+  if (pathname.startsWith('/rules') || pathname.startsWith('/the-le')) {
+    return '/rules';
+  }
+  return '/';
+}
+
+function getCurrentPath(): AppRoute {
   if (typeof window === 'undefined') return '/';
-  return window.location.pathname.startsWith('/admin') ? '/admin' : '/';
+  return resolveAppRoute(window.location.pathname);
 }
 
 export function App() {
-  const [route, setRoute] = useState<string>(() => getCurrentPath());
+  const [route, setRoute] = useState<AppRoute>(() => getCurrentPath());
   const [snowEnabled, setSnowEnabled] = useState(true);
   const [overview, setOverview] = useState<PublicOverviewResponse | null>(null);
   const [me, setMe] = useState<MePayload | null>(null);
@@ -25,11 +36,7 @@ export function App() {
   const loadOverview = useCallback(async () => {
     const data = await api.getOverview();
     setOverview(data);
-    document.title =
-      route === '/admin'
-        ? `Quản lý — ${data.event.title}`
-        : `${data.event.title} — Thiệp Mời & Secret Santa`;
-  }, [route]);
+  }, []);
 
   useEffect(() => {
     const onPopState = () => setRoute(getCurrentPath());
@@ -70,15 +77,24 @@ export function App() {
     document.title =
       route === '/admin'
         ? `Quản lý — ${overview.event.title}`
-        : `${overview.event.title} — Thiệp Mời & Secret Santa`;
+        : route === '/rules'
+          ? `Thể lệ Event — ${overview.event.title}`
+          : `${overview.event.title} — Thiệp Mời & Secret Santa`;
   }, [route, overview]);
 
-  const navigate = (path: string) => {
-    const nextPath = path.startsWith('/admin') ? '/admin' : '/';
-    if (nextPath !== route) {
-      window.history.pushState({}, '', nextPath);
-      setRoute(nextPath);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+  const navigate = (path: string, scrollToId?: string) => {
+    const nextRoute = resolveAppRoute(path);
+    if (nextRoute !== route) {
+      window.history.pushState({}, '', nextRoute);
+      setRoute(nextRoute);
+      if (!scrollToId) {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }
+    if (scrollToId) {
+      window.setTimeout(() => {
+        document.getElementById(scrollToId)?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
     }
   };
 
@@ -101,8 +117,8 @@ export function App() {
         snowEnabled={snowEnabled}
         onToggleSnow={() => setSnowEnabled((v) => !v)}
         currentGuestName={me?.guest.name}
-        isAdminRoute={route === '/admin'}
-        onNavigate={navigate}
+        currentRoute={route}
+        onNavigate={(p) => navigate(p)}
       />
 
       {route === '/admin' ? (
@@ -123,6 +139,16 @@ export function App() {
           <div className="alert alert-error">
             <span>{loadError || 'Không tải được dữ liệu sự kiện.'}</span>
           </div>
+        </main>
+      ) : route === '/rules' ? (
+        <main>
+          <EventRulesPage
+            eventTitle={overview.event.title}
+            phases={overview.phases}
+            onRefresh={loadOverview}
+            onGoHome={() => navigate('/')}
+            onGoParticipate={() => navigate('/', 'secret-santa')}
+          />
         </main>
       ) : (
         <main>
@@ -146,6 +172,7 @@ export function App() {
             onSharedHobbiesChange={handleSharedHobbiesChange}
             onHintsUpdated={handleHintsUpdated}
             onRefreshOverview={loadOverview}
+            onOpenRules={() => navigate('/rules')}
           />
           <AnonymousHintsWall hints={overview.hints} />
         </main>
@@ -165,6 +192,15 @@ export function App() {
               }}
             >
               Thiệp mời &amp; Secret Santa
+            </a>
+            <a
+              href="/rules"
+              onClick={(e) => {
+                e.preventDefault();
+                navigate('/rules');
+              }}
+            >
+              Thể lệ Event
             </a>
             <a
               href="/admin"

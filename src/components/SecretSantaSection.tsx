@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Gift, LogOut, Sparkles, UserCheck } from 'lucide-react';
+import { BookOpen, Gift, LogOut, Sparkles, UserCheck } from 'lucide-react';
 import { api } from '../api';
 import type {
   AnonymousLeaderboardTop10,
@@ -28,6 +28,7 @@ interface SecretSantaSectionProps {
   onSharedHobbiesChange: (options: string[]) => void;
   onHintsUpdated: (hints: SecretHintPublic[]) => void;
   onRefreshOverview: () => Promise<void>;
+  onOpenRules?: () => void;
 }
 
 /**
@@ -46,6 +47,7 @@ export function SecretSantaSection({
   onSharedHobbiesChange,
   onHintsUpdated,
   onRefreshOverview,
+  onOpenRules,
 }: SecretSantaSectionProps) {
   const [activeTab, setActiveTab] = useState<'profile' | 'santa' | 'events'>('profile');
 
@@ -90,10 +92,23 @@ export function SecretSantaSection({
       <div className="container">
         <div className="section-header">
           <p className="section-kicker">Chuỗi Sự Kiện &amp; Đua Top Bí Mật</p>
-          <h2 className="section-title">Secret Santa &amp; Sàn Túi Mù 2026</h2>
+          <h2 className="section-title">Secret Santa &amp; Vòng Quay May Mắn 2026</h2>
           <p className="section-desc">
-            Hoàn thành nhiệm vụ tích lũy Điểm Xếp Hạng đua Top nhận giải, dùng Xu Noel lọc Túi Mù, Đấu Giá, Đặt Nước và Soi Hint Đoán Santa!
+            Hoàn thành nhiệm vụ tích lũy Điểm Xếp Hạng đua Top 10 ẩn danh, dùng Xu Noel lọc sở thích và chinh phục các sự kiện bất ngờ khi BTC mở cổng!
           </p>
+          {onOpenRules && (
+            <div style={{ marginTop: '12px' }}>
+              <button
+                type="button"
+                id="open-event-rules-banner-btn"
+                className="btn btn-outline btn-sm"
+                onClick={onOpenRules}
+              >
+                <BookOpen size={15} />
+                <span>Xem Trang Thể Lệ Event &amp; Cơ Chế Tính Điểm</span>
+              </button>
+            </div>
+          )}
         </div>
 
         <LeaderboardBanner
@@ -139,8 +154,8 @@ export function SecretSantaSection({
                 <div className="workspace-sub">
                   {verifiedMail ? `${verifiedMail} · ` : ''}
                   {me.assignment
-                    ? `Mã hộp quà của bạn: ${me.assignment.giftCode} · Khám phá các Event để tích thêm Điểm & Xu!`
-                    : 'Hoàn thành Hồ sơ chuẩn rồi vào Sàn Túi Mù khi BTC mở cổng nhé!'}
+                    ? `Mã hộp quà của bạn: ${me.assignment.giftCode} · Khám phá các Event đang mở để tích thêm Điểm & Xu!`
+                    : 'Hoàn thành Hồ sơ chuẩn rồi vào Vòng Quay Secret Santa khi BTC mở cổng nhé!'}
                 </div>
               </div>
 
@@ -193,9 +208,7 @@ export function SecretSantaSection({
                 onClick={() => setActiveTab('events')}
               >
                 <Sparkles size={17} />
-                <span>
-                  3. Chuỗi Event (Đặt Nước · Quẻ Bói · Đoán Santa)
-                </span>
+                <span>3. Sự Kiện Đang Mở</span>
               </button>
             </div>
 
@@ -246,6 +259,7 @@ export function SecretSantaSection({
                   onGoToCabinetTab={
                     me.assignment ? () => setActiveTab('santa') : undefined
                   }
+                  onOpenRules={onOpenRules}
                   onMeUpdated={handleMeUpdated}
                   onHintsUpdated={onHintsUpdated}
                 />

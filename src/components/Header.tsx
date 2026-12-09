@@ -1,22 +1,27 @@
-import { Gift, Settings, Snowflake, UserCheck } from 'lucide-react';
+import { BookOpen, Gift, Settings, Snowflake, UserCheck } from 'lucide-react';
 
 interface HeaderProps {
   eventTitle: string;
   snowEnabled: boolean;
   onToggleSnow: () => void;
   currentGuestName?: string;
-  isAdminRoute?: boolean;
+  currentRoute: '/' | '/rules' | '/admin';
   onNavigate: (path: string) => void;
 }
 
+/**
+ * Thanh điều hướng đầu trang hỗ trợ chuyển nhanh giữa Thiệp mời, Trang Thể lệ Event và Trang Quản lý.
+ */
 export function Header({
   eventTitle,
   snowEnabled,
   onToggleSnow,
   currentGuestName,
-  isAdminRoute,
+  currentRoute,
   onNavigate,
 }: HeaderProps) {
+  const isHome = currentRoute === '/';
+
   return (
     <header className="site-header">
       <div className="container header-inner">
@@ -25,7 +30,7 @@ export function Header({
           className="brand-mark"
           id="nav-brand-home"
           onClick={(e) => {
-            if (isAdminRoute) {
+            if (!isHome) {
               e.preventDefault();
               onNavigate('/');
             }
@@ -39,7 +44,7 @@ export function Header({
           </span>
         </a>
 
-        {!isAdminRoute && (
+        {isHome && (
           <nav className="header-nav" aria-label="Điều hướng chính">
             <a href="#hanh-trinh">Hành trình</a>
             <a href="#thong-tin-tiec">Thông tin</a>
@@ -49,17 +54,43 @@ export function Header({
         )}
 
         <div className="header-actions">
-          {!isAdminRoute && currentGuestName && (
+          {currentGuestName && currentRoute !== '/admin' && (
             <a
-              href="#secret-santa"
+              href="/#secret-santa"
               className="header-user-pill"
               id="header-guest-badge"
               title="Hồ sơ & Secret Santa của bạn"
+              onClick={(e) => {
+                if (!isHome) {
+                  e.preventDefault();
+                  onNavigate('/');
+                }
+              }}
             >
               <UserCheck size={14} />
               <span>{currentGuestName}</span>
             </a>
           )}
+
+          <a
+            href="/rules"
+            id="nav-rules-link"
+            className="header-btn-light"
+            aria-current={currentRoute === '/rules' ? 'page' : undefined}
+            style={
+              currentRoute === '/rules'
+                ? { background: 'rgba(255, 255, 255, 0.26)', fontWeight: 800 }
+                : undefined
+            }
+            onClick={(e) => {
+              e.preventDefault();
+              onNavigate('/rules');
+            }}
+            title="Xem thể lệ các sự kiện đang mở và cơ chế tính điểm"
+          >
+            <BookOpen size={15} />
+            <span>Thể lệ Event</span>
+          </a>
 
           <button
             type="button"
@@ -76,7 +107,7 @@ export function Header({
             </span>
           </button>
 
-          {!isAdminRoute ? (
+          {currentRoute !== '/admin' ? (
             <a
               href="/admin"
               id="nav-admin-link"
@@ -85,7 +116,7 @@ export function Header({
                 e.preventDefault();
                 onNavigate('/admin');
               }}
-              title="Quản lý danh sách khách & tra mã hộp quà"
+              title="Quản lý danh sách khách & điều phối sự kiện"
             >
               <Settings size={15} />
               <span>Quản lý</span>
