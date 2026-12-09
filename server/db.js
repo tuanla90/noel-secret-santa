@@ -11,6 +11,10 @@ import {
   normalizeEmployeeCode,
   normalizeNcbEmail,
 } from './guestDirectory.js';
+import {
+  clearGamificationTables,
+  migrateGamificationSchema,
+} from './gamificationDb.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -358,6 +362,7 @@ export function createDb(dbPath = process.env.DB_PATH || DEFAULT_DB_PATH) {
   `);
 
   migrateGuestsAuthColumns(db);
+  migrateGamificationSchema(db);
   seedIfEmpty(db);
   return db;
 }
@@ -474,6 +479,7 @@ export function factoryResetDatabase(db) {
 
   db.exec('BEGIN IMMEDIATE');
   try {
+    clearGamificationTables(db);
     db.exec(`
       DELETE FROM cabinet_declarations;
       DELETE FROM secret_hints;

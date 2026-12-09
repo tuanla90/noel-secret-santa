@@ -6,6 +6,8 @@ import type {
   CabinetAdminStatus,
   CabinetDeclarationItem,
   ChecklistState,
+  EventPhaseKey,
+  EventPhasesMap,
   EventSettings,
   GiftLookupResult,
   GoogleAuthConfig,
@@ -14,6 +16,7 @@ import type {
   PublicOverviewResponse,
   RsvpStatus,
   SecretHintPublic,
+  WhisperCardTheme,
   WishlistItem,
 } from './types';
 
@@ -61,13 +64,6 @@ export const api = {
     });
   },
 
-  linkGoogleAccount(linkToken: string, guestId: number): Promise<MePayload> {
-    return apiFetch('/api/auth/google/link', {
-      method: 'POST',
-      body: JSON.stringify({ linkToken, guestId }),
-    });
-  },
-
   logoutGuest(): Promise<{ ok: boolean }> {
     return apiFetch('/api/auth/logout', { method: 'POST' });
   },
@@ -99,6 +95,107 @@ export const api = {
     });
   },
 
+  // --- Sàn Túi Mù & Đấu Giá Kín ---
+  buyBlindBoxTagFilter(
+    tag: string
+  ): Promise<
+    MePayload & {
+      filterResult: {
+        charged: number;
+        matchedCount: number;
+        alreadyOwned: boolean;
+      };
+    }
+  > {
+    return apiFetch('/api/events/blind-box/filter', {
+      method: 'POST',
+      body: JSON.stringify({ tag }),
+    });
+  },
+
+  openOrRerollBlindBox(payload: {
+    slotIndex?: number;
+    isReroll?: boolean;
+  }): Promise<MePayload> {
+    return apiFetch('/api/events/blind-box/open', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  lockBlindBoxTarget(): Promise<MePayload> {
+    return apiFetch('/api/events/blind-box/lock', { method: 'POST' });
+  },
+
+  submitAuctionBid(bidCoins: number): Promise<MePayload> {
+    return apiFetch('/api/events/auction/bid', {
+      method: 'POST',
+      body: JSON.stringify({ bidCoins }),
+    });
+  },
+
+  claimFallbackBlindBox(slotIndex: number): Promise<MePayload> {
+    return apiFetch('/api/events/blind-box/fallback-claim', {
+      method: 'POST',
+      body: JSON.stringify({ slotIndex }),
+    });
+  },
+
+  // --- Event Đặt Nước, Thiệp Thông Điệp, Quẻ Bói & Đoán Santa ---
+  submitDrinkOrder(payload: {
+    drinkName: string;
+    sugarLevel: string;
+    iceLevel: string;
+    toppingNote: string;
+    cupMessage: string;
+  }): Promise<MePayload> {
+    return apiFetch('/api/events/drink-order', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  sendSecretWhisper(payload: {
+    cardTheme: WhisperCardTheme;
+    alias: string;
+    message: string;
+    shareToWall: boolean;
+  }): Promise<MePayload & { hints: SecretHintPublic[] }> {
+    return apiFetch('/api/events/whisper', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  replySecretWhisper(id: number, replyMessage: string): Promise<MePayload> {
+    return apiFetch(`/api/events/whisper/${id}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ replyMessage }),
+    });
+  },
+
+  drawFortune(): Promise<MePayload> {
+    return apiFetch('/api/events/fortune', { method: 'POST' });
+  },
+
+  buyDetectiveTagHint(): Promise<MePayload> {
+    return apiFetch('/api/events/detective/buy-tag', { method: 'POST' });
+  },
+
+  buyDetectiveDislikesHint(): Promise<MePayload> {
+    return apiFetch('/api/events/detective/buy-dislikes', { method: 'POST' });
+  },
+
+  submitSantaGuess(payload: {
+    suspect1Id: number;
+    suspect2Id: number | null;
+  }): Promise<MePayload> {
+    return apiFetch('/api/events/detective/guess', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   claimRecipient(payload: {
     mode: 'manual' | 'random';
     recipientId?: number;
@@ -126,6 +223,25 @@ export const api = {
     });
   },
 
+  createCabinetDeclaration(payload: {
+    activityType: CabinetActivityType;
+    note: string;
+    photoData: string;
+    proofUrl: string;
+  }): Promise<MePayload> {
+    return apiFetch('/api/me/cabinet', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteCabinetDeclaration(id: number): Promise<MePayload> {
+    return apiFetch(`/api/me/cabinet/${id}`, {
+      method: 'DELETE',
+    });
+  },
+
+  // --- Admin ---
   adminCheck(): Promise<{ authenticated: boolean }> {
     return apiFetch('/api/admin/me');
   },
@@ -150,6 +266,53 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(event),
     });
+  },
+
+  updateAdminPhase(
+    phaseKey: EventPhaseKey,
+    payload: {
+      status?: 'open' | 'closed';
+      config?: Record<string, unknown>;
+    }
+  ): Promise<{ phases: EventPhasesMap }> {
+    return apiFetch(`/api/admin/phases/${phaseKey}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  startAdminAuction(): Promise<{
+    ok: boolean;
+    autoLockedCount: number;
+    contestedTargetsCount: number;
+    auctionBiddersCount: number;
+    autoOpenedFallback: boolean;
+    phases: EventPhasesMap;
+  }> {
+    return apiFetch('/api/admin/auction/start', { method: 'POST' });
+  },
+
+  resolveAdminAuction(): Promise<{
+    ok: boolean;
+    winnersCount: number;
+    losersCount: number;
+    phases: EventPhasesMap;
+  }> {
+    return apiFetch('/api/admin/auction/resolve', { method: 'POST' });
+  },
+
+  autoMatchAdminStragglers(): Promise<{ ok: boolean; matchedCount: number }> {
+    return apiFetch('/api/admin/auction/auto-match', { method: 'POST' });
+  },
+
+  scoreAdminSantaGuesses(): Promise<{
+    ok: boolean;
+    hit1Count: number;
+    hit2Count: number;
+    missCount: number;
+    phases: EventPhasesMap;
+  }> {
+    return apiFetch('/api/admin/detective/score', { method: 'POST' });
   },
 
   markGiftDropoff(
@@ -255,24 +418,6 @@ export const api = {
     return apiFetch('/api/admin/reveal-pairings', {
       method: 'POST',
       body: JSON.stringify({ password }),
-    });
-  },
-
-  createCabinetDeclaration(payload: {
-    activityType: CabinetActivityType;
-    note: string;
-    photoData: string;
-    proofUrl: string;
-  }): Promise<MePayload> {
-    return apiFetch('/api/me/cabinet', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-  },
-
-  deleteCabinetDeclaration(id: number): Promise<MePayload> {
-    return apiFetch(`/api/me/cabinet/${id}`, {
-      method: 'DELETE',
     });
   },
 

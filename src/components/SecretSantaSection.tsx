@@ -1,15 +1,18 @@
 import { useState } from 'react';
-import { Gift, LogOut, UserCheck } from 'lucide-react';
+import { Gift, LogOut, Sparkles, UserCheck } from 'lucide-react';
 import { api } from '../api';
 import type {
+  AnonymousLeaderboardTop10,
   GuestPublicSummary,
   MePayload,
   PublicStats,
   SecretHintPublic,
 } from '../types';
+import { BlindBoxArena } from './BlindBoxArena';
+import { EventsHub } from './EventsHub';
 import { GoogleLoginCard } from './GoogleLoginCard';
 import { GuestProfileForm } from './GuestProfileForm';
-import { PickRecipientBoard } from './PickRecipientBoard';
+import { LeaderboardBanner } from './LeaderboardBanner';
 import { SecretMissionCard } from './SecretMissionCard';
 
 interface SecretSantaSectionProps {
@@ -18,6 +21,7 @@ interface SecretSantaSectionProps {
   guests: GuestPublicSummary[];
   stats: PublicStats;
   hobbyOptions: string[];
+  leaderboardTop10: AnonymousLeaderboardTop10;
   me: MePayload | null;
   onMeChange: (me: MePayload | null) => void;
   onSharedHobbiesChange: (options: string[]) => void;
@@ -26,7 +30,7 @@ interface SecretSantaSectionProps {
 }
 
 /**
- * Khu vực trung tâm Wishlist & Secret Santa (đăng nhập chính chủ qua Google Sign-In).
+ * Khu vực trung tâm Chuỗi Sự Kiện, Bảng Top 10 Ẩn Danh, Sàn Túi Mù & Nhiệm vụ Secret Santa.
  */
 export function SecretSantaSection({
   eventTitle,
@@ -34,13 +38,14 @@ export function SecretSantaSection({
   guests,
   stats,
   hobbyOptions,
+  leaderboardTop10,
   me,
   onMeChange,
   onSharedHobbiesChange,
   onHintsUpdated,
   onRefreshOverview,
 }: SecretSantaSectionProps) {
-  const [activeTab, setActiveTab] = useState<'profile' | 'santa'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'santa' | 'events'>('profile');
 
   const progressPct =
     stats.totalActive > 0
@@ -64,15 +69,9 @@ export function SecretSantaSection({
     await onRefreshOverview();
   };
 
-  const handleProfileUpdated = async (payload: MePayload) => {
+  const handleMeUpdated = async (payload: MePayload) => {
     onMeChange(payload);
     onSharedHobbiesChange(payload.hobbyOptions);
-    await onRefreshOverview();
-  };
-
-  const handleClaimed = async (payload: MePayload) => {
-    onMeChange(payload);
-    setActiveTab('santa');
     await onRefreshOverview();
   };
 
@@ -82,28 +81,34 @@ export function SecretSantaSection({
   };
 
   const verifiedMail = me?.guest.googleEmail || me?.guest.email || '';
+  const effectiveLeaderboard = me?.leaderboardTop10 || leaderboardTop10;
 
   return (
     <section className="section santa-section" id="secret-santa">
       <div className="container">
         <div className="section-header">
-          <p className="section-kicker">Góc Trao Quà Bí Mật</p>
-          <h2 className="section-title">Wishlist &amp; Secret Santa</h2>
+          <p className="section-kicker">Chuỗi Sự Kiện &amp; Đua Top Bí Mật</p>
+          <h2 className="section-title">Secret Santa &amp; Sàn Túi Mù 2026</h2>
           <p className="section-desc">
-            Đăng nhập bằng tài khoản Google (Gmail) để điền sở thích, gợi ý món quà muốn nhận, lấy Mã ID dán hộp quà và thực hiện checklist Secret Santa.
+            Hoàn thành nhiệm vụ tích lũy Điểm Xếp Hạng đua Top nhận giải, dùng Xu Noel lọc Túi Mù, Đấu Giá, Đặt Nước và Soi Hint Đoán Santa!
           </p>
         </div>
+
+        <LeaderboardBanner
+          leaderboard={effectiveLeaderboard}
+          wallet={me?.wallet || null}
+        />
 
         <div className="progress-summary">
           <div className="progress-metrics">
             <span>
-              <strong>{stats.withWishlistCount}</strong>/{stats.totalActive} bạn đã ghi wishlist
+              <strong>{stats.withWishlistCount}</strong>/{stats.totalActive} bạn đã khai hồ sơ
             </span>
             <span>
-              <strong>{stats.pickedCount}</strong>/{stats.totalActive} bạn đã chọn Secret Santa ({progressPct}%)
+              <strong>{stats.pickedCount}</strong>/{stats.totalActive} cặp Secret Santa đã chốt ({progressPct}%)
             </span>
             <span>
-              <strong>{stats.droppedOffCount}</strong>/{stats.totalActive} hộp quà đã nộp
+              <strong>{stats.droppedOffCount}</strong>/{stats.totalActive} hộp quà chính đã nộp
             </span>
           </div>
           <div className="progress-bar-track" aria-hidden="true">
@@ -131,8 +136,8 @@ export function SecretSantaSection({
                 <div className="workspace-sub">
                   {verifiedMail ? `${verifiedMail} · ` : ''}
                   {me.assignment
-                    ? `Mã hộp quà của bạn: ${me.assignment.giftCode} · Có thể cập nhật wishlist bất cứ lúc nào.`
-                    : 'Bạn chưa chọn người nhận quà · Có thể điền wishlist hoặc chọn ngay Secret Santa.'}
+                    ? `Mã hộp quà của bạn: ${me.assignment.giftCode} · Khám phá các Event để tích thêm Điểm & Xu!`
+                    : 'Hoàn thành Hồ sơ chuẩn rồi vào Sàn Túi Mù khi BTC mở cổng nhé!'}
                 </div>
               </div>
 
@@ -157,7 +162,7 @@ export function SecretSantaSection({
                 onClick={() => setActiveTab('profile')}
               >
                 <UserCheck size={17} />
-                <span>Hồ sơ &amp; Wishlist của tôi</span>
+                <span>1. Hồ sơ &amp; Wishlist</span>
               </button>
 
               <button
@@ -170,7 +175,23 @@ export function SecretSantaSection({
               >
                 <Gift size={17} />
                 <span>
-                  {me.assignment ? 'Nhiệm vụ & Checklist' : 'Chọn người Secret Santa'}
+                  {me.assignment
+                    ? '2. Nhiệm vụ & Tủ quà Noel'
+                    : '2. Sàn Túi Mù & Đấu Giá'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                id="tab-events-hub"
+                aria-selected={activeTab === 'events'}
+                className={`workspace-tab ${activeTab === 'events' ? 'active' : ''}`}
+                onClick={() => setActiveTab('events')}
+              >
+                <Sparkles size={17} />
+                <span>
+                  3. Chuỗi Event (Đặt Nước · Quẻ Bói · Đoán Santa)
                 </span>
               </button>
             </div>
@@ -180,34 +201,49 @@ export function SecretSantaSection({
                 <GuestProfileForm
                   key={`${me.guest.id}-${me.guest.updatedAt}`}
                   guest={me.guest}
-                  hobbyOptions={me.hobbyOptions.length > 0 ? me.hobbyOptions : hobbyOptions}
+                  hobbyOptions={
+                    me.hobbyOptions.length > 0 ? me.hobbyOptions : hobbyOptions
+                  }
                   hasPicked={Boolean(me.assignment)}
-                  onUpdated={handleProfileUpdated}
+                  profileCompletedRank={me.wallet.profileCompletedRank}
+                  onUpdated={handleMeUpdated}
                   onSharedHobbyAdded={(opts) => {
                     onSharedHobbiesChange(opts);
                     onMeChange({ ...me, hobbyOptions: opts });
                   }}
                   onGoToPickTab={() => setActiveTab('santa')}
                 />
-              ) : me.assignment ? (
-                <SecretMissionCard
-                  eventTitle={eventTitle}
+              ) : activeTab === 'santa' ? (
+                me.assignment ? (
+                  <SecretMissionCard
+                    eventTitle={eventTitle}
+                    assignment={me.assignment}
+                    myHints={me.myHints}
+                    myCabinetDeclarations={me.myCabinetDeclarations || []}
+                    mySponsorAmount={me.mySponsorAmount || 0}
+                    onRefresh={handleRefreshMe}
+                    onAssignmentUpdated={handleMeUpdated}
+                    onHintsUpdated={onHintsUpdated}
+                  />
+                ) : (
+                  <BlindBoxArena
+                    arena={me.events.arena}
+                    wallet={me.wallet}
+                    hobbyOptions={
+                      me.hobbyOptions.length > 0 ? me.hobbyOptions : hobbyOptions
+                    }
+                    onMeUpdated={handleMeUpdated}
+                  />
+                )
+              ) : (
+                <EventsHub
+                  events={me.events}
+                  wallet={me.wallet}
                   assignment={me.assignment}
-                  myHints={me.myHints}
-                  myCabinetDeclarations={me.myCabinetDeclarations || []}
-                  mySponsorAmount={me.mySponsorAmount || 0}
-                  onRefresh={handleRefreshMe}
-                  onAssignmentUpdated={onMeChange}
+                  onMeUpdated={handleMeUpdated}
                   onHintsUpdated={onHintsUpdated}
                 />
-              ) : me.pool ? (
-                <PickRecipientBoard
-                  myProfile={me.guest}
-                  pool={me.pool}
-                  onClaimed={handleClaimed}
-                  onGoToProfileTab={() => setActiveTab('profile')}
-                />
-              ) : null}
+              )}
             </div>
           </div>
         )}

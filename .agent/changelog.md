@@ -1,8 +1,8 @@
 # Agent Changelog
 
-## 2026-12-09 — Khóa cứng Google OAuth theo email `@ncb-bank.vn` (39 thành viên) & giữ hiển thị `disabled` cho người đã được chọn
+## 2026-12-09 — Chuỗi 6 Sự Kiện, Hệ Kinh Tế Điểm/Xu Kép, Sàn Túi Mù + Đấu Giá Kín & Bảng Top 10 Ẩn Danh
 
-- **`server/guestDirectory.js` & `server/db.js`**: Loại bỏ hoàn toàn `Nguyễn Hoài Nam` (`namnh10@ncb-bank.vn`) khỏi danh bạ mặc định (còn 39 thành viên) và tự động xóa bản ghi này khỏi cơ sở dữ liệu hiện có khi khởi động.
-- **`server/googleAuth.js`**: Bắt buộc tài khoản Google đăng nhập phải có địa chỉ email trùng khớp chính xác với cột `email` (`@ncb-bank.vn` ở cột D file Excel); từ chối `403` ngay lập tức mọi email cá nhân ngoài danh sách và khóa hẳn endpoint tự liên kết Gmail cá nhân.
-- **`server/secretSanta.js` & `src/components/PickRecipientBoard.tsx`**: Trả về đầy đủ danh sách 38 đồng nghiệp còn lại trong `pool.candidates`; những người đã được Santa khác chọn (hoặc khóa chống kẹt lượt cuối) không còn biến mất mà hiển thị ở trạng thái mờ (`disabled`), không thể bấm chọn.
-- **`src/components/GoogleLoginCard.tsx`, `src/components/AdminGoogleSettingsPanel.tsx`, `src/components/AdminPage.tsx`**: Tinh gọn giao diện đăng nhập Google và quản trị `/admin` theo chuẩn khớp cứng email `@ncb-bank.vn`.
+- **`server/gamificationDb.js` & `server/pointsEngine.js`** *(mới)*: Triển khai schema SQLite tự nâng cấp và sổ cái kép tách biệt **Điểm Xếp Hạng (`xp_total` - chỉ tăng)** và **Xu Noel (`coins_balance` - chi tiêu tính năng)**; xuất Bảng Top 10 công khai ẩn Tên & ẩn Xu (có chế độ Freeze trước lễ trao giải).
+- **`server/blindBoxAuction.js`** *(mới)*: Xây dựng Sàn 38 Túi Mù xáo trộn riêng theo từng người chơi, nhãn số Santa đang nhắm mục tiêu, mua bộ lọc Tag (`-30 Xu`), Reroll tối đa 2 lần (`-50 / -80 Xu`), Đấu Giá Kín (Sealed Bid) cho các mục tiêu trùng, Vòng Chọn Bù khóa 1-1 trực tiếp (giữ hiển thị `disabled` các túi đã chốt) và nút Admin tự động ghép người còn sót.
+- **`server/eventsRoutes.js` & `server/adminRoutes.js`** *(mới)*: Xây dựng API cho Event Đặt Nước + Xuất CSV UTF-8 BOM ẩn tên Santa đặt, Thiệp Thông Điệp & Hồi Âm, Quẻ Bói Độ Hợp Cạ, Phòng Thám Tử Soi Ngược Sở Thích & Đoán Santa, Xuất CSV Bảng Xếp Hạng và tách gọn `server/index.js` xuống dưới 600 dòng.
+- **`src/components/LeaderboardBanner.tsx`, `src/components/BlindBoxArena.tsx`, `src/components/EventsHub.tsx`, `src/components/AdminEventsCenter.tsx`** *(mới)*: Giao diện hoàn chỉnh cho người chơi và Trung Tâm Điều Phối 6 Sự Kiện của BTC (tuân thủ 100% SVG/Lucide Icons, không dùng Emoji/Unicode symbols, TypeScript strict không dùng `any`).

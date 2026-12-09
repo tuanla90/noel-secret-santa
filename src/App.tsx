@@ -137,6 +137,9 @@ export function App() {
             guests={overview.guests}
             stats={overview.stats}
             hobbyOptions={overview.hobbyOptions}
+            leaderboardTop10={
+              overview.leaderboardTop10 || { frozen: false, top10: [] }
+            }
             me={me}
             onMeChange={setMe}
             onSharedHobbiesChange={handleSharedHobbiesChange}

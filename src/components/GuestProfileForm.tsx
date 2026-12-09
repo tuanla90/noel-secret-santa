@@ -7,6 +7,7 @@ interface GuestProfileFormProps {
   guest: GuestProfile;
   hobbyOptions: string[];
   hasPicked: boolean;
+  profileCompletedRank?: number | null;
   onUpdated: (payload: MePayload) => void;
   onSharedHobbyAdded: (options: string[]) => void;
   onGoToPickTab: () => void;
@@ -23,6 +24,7 @@ export function GuestProfileForm({
   guest,
   hobbyOptions,
   hasPicked,
+  profileCompletedRank,
   onUpdated,
   onSharedHobbyAdded,
   onGoToPickTab,
@@ -99,6 +101,24 @@ export function GuestProfileForm({
     e.preventDefault();
     setError('');
     setSuccessMsg('');
+
+    if (hobbiesTags.length < 3) {
+      setError('Vui lòng chọn tối thiểu 3 thẻ sở thích (bắt buộc).');
+      return;
+    }
+    if (!hobbiesNote.trim()) {
+      setError(
+        'Mục "Chia sẻ thêm về gu cá nhân, size hoặc màu yêu thích" là bắt buộc.'
+      );
+      return;
+    }
+    if (!dislikes.trim()) {
+      setError(
+        'Mục "Điều không thích hoặc dị ứng" là bắt buộc (nếu dễ tính có thể ghi "Không kiêng gì").'
+      );
+      return;
+    }
+
     setSaving(true);
     try {
       const cleanedWishlist = wishlist
@@ -138,6 +158,27 @@ export function GuestProfileForm({
 
   return (
     <form className="form-stack" onSubmit={handleSubmit} id="guest-profile-form">
+      <div
+        className="alert alert-warn"
+        style={{ background: '#fdf8ec', borderColor: 'rgba(217, 155, 0, 0.4)' }}
+      >
+        <CheckCircle2 size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
+        <div>
+          {profileCompletedRank ? (
+            <span>
+              <strong>Đã hoàn thành Nhiệm vụ Hồ sơ chuẩn ở vị trí #{profileCompletedRank}!</strong> Bạn vẫn có thể cập nhật thêm Wishlist hoặc chỉnh sửa sở thích bất cứ lúc nào.
+            </span>
+          ) : (
+            <span>
+              <strong>Event 1 — Khai Hồ Sơ Đua Top:</strong> Chọn tối thiểu{' '}
+              <strong>3 sở thích</strong> + điền mục <strong>Chia sẻ thêm</strong> &amp;{' '}
+              <strong>Không thích</strong> để nhận thưởng hoàn thành sớm:{' '}
+              <strong>Top 1–5 (+200 Điểm/Xu)</strong> · Top 6–15 (+160) · Top 16–28 (+130) · Top 29–39 (+100)!
+            </span>
+          )}
+        </div>
+      </div>
+
       <div className="form-row-2">
         <div className="field">
           <label className="field-label" htmlFor="profile-nickname">
@@ -174,7 +215,9 @@ export function GuestProfileForm({
       </div>
 
       <div className="field">
-        <span className="field-label">Sở thích &amp; gu của bạn</span>
+        <span className="field-label">
+          Sở thích &amp; gu của bạn * (Tối thiểu 3 thẻ — Đã chọn {hobbiesTags.length}/3)
+        </span>
         <span className="field-hint">
           Chọn từ gợi ý có sẵn hoặc tự thêm sở thích mới — hệ thống sẽ lưu chung để bạn khác cũng có thể chọn lại.
         </span>
@@ -226,7 +269,7 @@ export function GuestProfileForm({
 
       <div className="field">
         <label className="field-label" htmlFor="profile-hobbies-note">
-          Chia sẻ thêm về gu cá nhân, size quần áo hoặc màu yêu thích
+          Chia sẻ thêm về gu cá nhân, size quần áo hoặc màu yêu thích * (Bắt buộc)
         </label>
         <textarea
           id="profile-hobbies-note"
@@ -335,7 +378,7 @@ export function GuestProfileForm({
 
       <div className="field">
         <label className="field-label" htmlFor="profile-dislikes">
-          Điều không thích hoặc dị ứng (rất quan trọng!)
+          Điều không thích hoặc dị ứng * (Bắt buộc)
         </label>
         <input
           id="profile-dislikes"

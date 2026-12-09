@@ -39,6 +39,7 @@ import type {
   GiftLookupResult,
 } from '../types';
 import { matchesSearchQuery } from '../utils/text';
+import { AdminEventsCenter } from './AdminEventsCenter';
 import { AdminFactoryResetModal } from './AdminFactoryResetModal';
 import { AdminGoogleSettingsPanel } from './AdminGoogleSettingsPanel';
 
@@ -98,8 +99,8 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
 
   const [dashboard, setDashboard] = useState<AdminDashboardResponse | null>(null);
   const [activeTab, setActiveTab] = useState<
-    'guests' | 'cabinet' | 'codes' | 'event' | 'milestones'
-  >('guests');
+    'events' | 'guests' | 'cabinet' | 'codes' | 'event' | 'milestones'
+  >('events');
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -665,12 +666,21 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
       >
         <button
           type="button"
+          id="admin-tab-events"
+          className={`workspace-tab ${activeTab === 'events' ? 'active' : ''}`}
+          onClick={() => setActiveTab('events')}
+        >
+          <Sparkles size={16} />
+          <span>Điều phối Event &amp; Điểm</span>
+        </button>
+        <button
+          type="button"
           id="admin-tab-guests"
           className={`workspace-tab ${activeTab === 'guests' ? 'active' : ''}`}
           onClick={() => setActiveTab('guests')}
         >
           <Users size={16} />
-          <span>Khách mời</span>
+          <span>Khách mời ({dashboard.guests.length})</span>
         </button>
         <button
           type="button"
@@ -714,6 +724,19 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
           <span>Mốc hành trình</span>
         </button>
       </div>
+
+      {activeTab === 'events' && (
+        <AdminEventsCenter
+          phases={dashboard.phases}
+          leaderboard={dashboard.leaderboard}
+          stats={dashboard.stats}
+          onReload={async () => {
+            await loadDashboard();
+            await onEventUpdated();
+          }}
+          onFeedback={(type, text) => setFeedback({ type, text })}
+        />
+      )}
 
       {activeTab === 'guests' && (() => {
         const filteredAdminGuests = dashboard.guests.filter((g) =>

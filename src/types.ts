@@ -113,6 +113,35 @@ export interface MyHintItem {
   createdAt: string;
 }
 
+export interface AnonymousTop10Entry {
+  rank: number;
+  xp: number;
+}
+
+export interface AnonymousLeaderboardTop10 {
+  frozen: boolean;
+  top10: AnonymousTop10Entry[];
+}
+
+export type EventPhaseKey =
+  | 'profile_quest'
+  | 'blind_box'
+  | 'auction'
+  | 'drink_order'
+  | 'secret_whisper'
+  | 'fortune_match'
+  | 'guess_santa'
+  | 'leaderboard';
+
+export interface EventPhaseItem {
+  key: EventPhaseKey;
+  status: 'open' | 'closed';
+  config: Record<string, unknown>;
+  updatedAt: string;
+}
+
+export type EventPhasesMap = Record<EventPhaseKey, EventPhaseItem>;
+
 export interface PublicOverviewResponse {
   event: EventSettings;
   guests: GuestPublicSummary[];
@@ -120,6 +149,8 @@ export interface PublicOverviewResponse {
   hobbyOptions: string[];
   hints: SecretHintPublic[];
   googleClientId: string;
+  leaderboardTop10: AnonymousLeaderboardTop10;
+  phases: EventPhasesMap;
 }
 
 export interface ChecklistState {
@@ -177,8 +208,134 @@ export interface AnonymousGiftCodeItem {
   droppedOffAt: string | null;
 }
 
+export interface PointTransactionItem {
+  id: number;
+  eventKey: string;
+  xpDelta: number;
+  coinsDelta: number;
+  reason: string;
+  createdAt: string;
+}
+
+export interface WalletSummary {
+  xpTotal: number;
+  coinsBalance: number;
+  myRank: number | null;
+  totalPlayers: number;
+  profileCompletedRank: number | null;
+  transactions: PointTransactionItem[];
+}
+
+export interface BlindBoxSlotItem {
+  slotIndex: number;
+  label: string;
+  settled: boolean;
+  lockedByDeadlockGuard: boolean;
+  canPickInFallback: boolean;
+  interestedCount: number;
+  matchedPurchasedTags: string[];
+}
+
+export interface BlindBoxPreviewCandidate extends GuestProfile {
+  slotIndex: number;
+  contenderCount?: number;
+}
+
+export interface BlindBoxArenaPayload {
+  blindBoxOpen: boolean;
+  auctionOpen: boolean;
+  auctionResolved: boolean;
+  fallbackOpen: boolean;
+  hasFinalAssignment: boolean;
+  filterTagCost: number;
+  boxes: BlindBoxSlotItem[];
+  myState: {
+    purchasedTags: string[];
+    rerollCount: number;
+    maxRerolls: number;
+    nextRerollCost: number | null;
+    previewCandidate: BlindBoxPreviewCandidate | null;
+    lockedCandidate: BlindBoxPreviewCandidate | null;
+    bidCoins: number | null;
+    auctionOutcome: string;
+  };
+}
+
+export interface MyDrinkOrderItem {
+  drinkName: string;
+  sugarLevel: string;
+  iceLevel: string;
+  toppingNote: string;
+  cupMessage: string;
+  updatedAt: string;
+}
+
+export type WhisperCardTheme = 'warm_pine' | 'crimson_wax' | 'golden_star';
+
+export interface WhisperCardItem {
+  id: number;
+  cardTheme: WhisperCardTheme;
+  alias: string;
+  message: string;
+  replyMessage: string;
+  repliedAt: string | null;
+  createdAt: string;
+}
+
+export interface FortuneResult {
+  compatibilityPct: number;
+  sharedTags: string[];
+  santaTotalHobbiesCount: number;
+  commentary: string;
+}
+
+export interface DetectiveSuspectEntry {
+  id: number;
+  name: string;
+  nickname: string;
+  hobbiesTags: string[];
+  dislikes?: string;
+}
+
+export interface MyEventsBundle {
+  phases: EventPhasesMap;
+  arena: BlindBoxArenaPayload;
+  drinkOrder: {
+    open: boolean;
+    shopName: string;
+    menuItems: string[];
+    myOrder: MyDrinkOrderItem | null;
+  };
+  whispers: {
+    open: boolean;
+    sent: WhisperCardItem[];
+    inbox: WhisperCardItem[];
+  };
+  detective: {
+    fortuneOpen: boolean;
+    guessOpen: boolean;
+    scored: boolean;
+    hasIncomingSanta: boolean;
+    fortuneDrawn: boolean;
+    fortune: FortuneResult | null;
+    unlockedExtraTags: string[];
+    remainingHiddenTagsCount: number;
+    unlockedDislikes: boolean;
+    santaDislikesText: string | null;
+    tagHintCost: number;
+    dislikesHintCost: number;
+    suspect1Id: number | null;
+    suspect2Id: number | null;
+    scoredXp: number | null;
+    suspectDirectory: DetectiveSuspectEntry[];
+  };
+}
+
 export interface MePayload {
   guest: GuestProfile;
+  wallet: WalletSummary;
+  leaderboardTop10: AnonymousLeaderboardTop10;
+  events: MyEventsBundle;
   assignment: SecretAssignment | null;
   pool: EligiblePool | null;
   hobbyOptions: string[];
@@ -207,7 +364,21 @@ export interface AdminGuestRow {
   cabinetCount: number;
   cabinetApprovedCount: number;
   sponsorAmount: number;
+  xpTotal: number;
+  coinsBalance: number;
+  profileCompletedRank: number | null;
   updatedAt: string;
+}
+
+export interface AdminLeaderboardEntry {
+  rank: number;
+  guestId: number;
+  name: string;
+  email: string;
+  nickname: string;
+  xpTotal: number;
+  coinsBalance: number;
+  profileCompletedRank: number | null;
 }
 
 export interface AdminStats {
@@ -216,8 +387,13 @@ export interface AdminStats {
   pinSetCount: number;
   googleLinkedCount?: number;
   emailConfiguredCount?: number;
+  profileCompletedCount?: number;
   withWishlistCount: number;
   pickedCount: number;
+  blindBoxLockedCount?: number;
+  auctionActiveBiddersCount?: number;
+  drinkOrdersCount?: number;
+  guessesSubmittedCount?: number;
   droppedOffCount: number;
   attendingCount: number;
   cabinetDeclaredGuestsCount: number;
@@ -229,6 +405,8 @@ export interface AdminStats {
 export interface AdminDashboardResponse {
   event: EventSettings;
   googleAuth: GoogleAuthConfig;
+  phases: EventPhasesMap;
+  leaderboard: AdminLeaderboardEntry[];
   guests: AdminGuestRow[];
   stats: AdminStats;
   cabinetDeclarations: CabinetDeclarationItem[];
