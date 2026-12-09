@@ -66,7 +66,7 @@ export function EventRulesPage({
       rewardSummary: '+100 đến +200 Điểm & Xu',
       icon: <UserCheck size={20} style={{ color: 'var(--forest)' }} />,
       bullets: [
-        'Đăng nhập chính chủ bằng tài khoản Google công ty (@ncb-bank.vn).',
+        'Đăng nhập chính chủ bằng tài khoản Google đúng với email đã đăng ký với Ban Tổ Chức.',
         'Hoàn thiện đủ 3 mục bắt buộc: Chọn tối thiểu 3 thẻ sở thích + Chia sẻ thêm về gu cá nhân + Điều không thích / cần tránh.',
         'Hoàn thành càng sớm thưởng càng cao: Top 1–5 nhận +200 Điểm & +200 Xu · Top 6–15 nhận +160 Điểm & +160 Xu · Top 16–28 nhận +130 Điểm & +130 Xu · Từ hạng 29 trở đi nhận +100 Điểm & +100 Xu.',
       ],

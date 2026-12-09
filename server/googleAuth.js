@@ -267,7 +267,7 @@ export function registerGoogleAuthRoutes({
   app.post('/api/auth/google/link', (_req, res) => {
     return res.status(403).json({
       error:
-        'Hệ thống bắt buộc đăng nhập bằng đúng email công ty (@ncb-bank.vn) có sẵn trong danh sách, không hỗ trợ liên kết email cá nhân ngoài danh sách.',
+        'Hệ thống bắt buộc đăng nhập bằng đúng email đã đăng ký với Ban Tổ Chức, không hỗ trợ tự liên kết email ngoài danh sách.',
     });
   });
 

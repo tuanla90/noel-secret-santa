@@ -311,7 +311,7 @@ export function createApp(options = {}) {
   const legacyBlockedHandler = (_req, res) =>
     res.status(403).json({
       error:
-        'Hệ thống chỉ cho phép đăng nhập chính chủ qua tài khoản Google (@ncb-bank.vn).',
+        'Hệ thống chỉ cho phép đăng nhập chính chủ qua tài khoản Google khớp với email đã đăng ký với Ban Tổ Chức.',
     });
 
   app.post('/api/auth/setup-pin', legacyBlockedHandler);

@@ -536,7 +536,7 @@ export function AdminEventsCenter({
               <tr>
                 <th>Hạng</th>
                 <th>Thành viên</th>
-                <th>Email NCB</th>
+                <th>Email đăng ký</th>
                 <th>Mốc Khai Hồ Sơ</th>
                 <th>Tổng Điểm (XP)</th>
                 <th>Xu Khả Dụng</th>

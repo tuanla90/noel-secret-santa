@@ -229,7 +229,7 @@ export function registerAdminEventsRoutes({
       'Hạng',
       'Họ và tên',
       'Biệt danh',
-      'Email NCB',
+      'Email đăng ký',
       'Tổng Điểm Xếp Hạng (XP)',
       'Xu còn lại',
       'Thứ tự hoàn thành Hồ sơ',

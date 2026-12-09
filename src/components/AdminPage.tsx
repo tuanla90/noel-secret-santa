@@ -793,13 +793,13 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                   </div>
                   <div className="field">
                     <label className="field-label" htmlFor="admin-add-email">
-                      Email đăng nhập Google (@ncb-bank.vn) *
+                      Email đăng nhập Google (đăng ký với BTC) *
                     </label>
                     <input
                       id="admin-add-email"
                       type="text"
                       className="input"
-                      placeholder="Ví dụ: tuanla2@ncb-bank.vn"
+                      placeholder="Ví dụ: tenban@gmail.com"
                       value={singleEmail}
                       onChange={(e) => setSingleEmail(e.target.value)}
                       maxLength={120}
@@ -840,13 +840,13 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                 >
                   <div className="field">
                     <label className="field-label" htmlFor="admin-bulk-textarea">
-                      Mỗi dòng 1 người (Họ tên hoặc Họ tên | email@ncb-bank.vn, hỗ trợ copy từ Excel)
+                      Mỗi dòng 1 người (Họ tên | email, hỗ trợ copy trực tiếp 2 cột từ Excel)
                     </label>
                     <textarea
                       id="admin-bulk-textarea"
                       className="textarea"
                       placeholder={
-                        'Lê Anh Tuấn | tuanla2@ncb-bank.vn\nBùi Nhật Dương | duongbn@ncb-bank.vn'
+                        'Nguyễn Văn A | anv@gmail.com\nTrần Thị B | btt@gmail.com'
                       }
                       value={bulkText}
                       onChange={(e) => setBulkText(e.target.value)}
@@ -906,7 +906,7 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
                   <thead>
                     <tr>
                       <th>Khách mời</th>
-                      <th>Email đăng nhập (@ncb-bank.vn)</th>
+                      <th>Email đăng ký với BTC</th>
                       <th>RSVP</th>
                       <th>Wishlist</th>
                       <th>Secret Santa</th>
@@ -2179,13 +2179,13 @@ export function AdminPage({ onEventUpdated }: AdminPageProps) {
               </div>
               <div className="field">
                 <label className="field-label" htmlFor="edit-guest-email">
-                  Email đăng nhập Google (@ncb-bank.vn) *
+                  Email đăng nhập Google (đăng ký với BTC) *
                 </label>
                 <input
                   id="edit-guest-email"
                   type="text"
                   className="input"
-                  placeholder="tuanla2@ncb-bank.vn"
+                  placeholder="example@gmail.com"
                   value={editEmail}
                   onChange={(e) => setEditEmail(e.target.value)}
                 />

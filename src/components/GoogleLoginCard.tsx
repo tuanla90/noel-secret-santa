@@ -46,7 +46,7 @@ declare global {
 }
 
 /**
- * Thuộc tính đầu vào cho thẻ Đăng nhập bằng Google (khớp cứng email @ncb-bank.vn).
+ * Thuộc tính đầu vào cho thẻ Đăng nhập bằng Google (khớp cứng với email đã đăng ký với BTC).
  */
 export interface GoogleLoginCardProps {
   googleClientId: string;
@@ -71,7 +71,7 @@ function isEmbeddedWebView(): boolean {
 }
 
 /**
- * Giao diện đăng nhập Google OAuth 2.0 bắt buộc khớp chính xác email @ncb-bank.vn trong danh sách.
+ * Giao diện đăng nhập Google OAuth 2.0 bắt buộc khớp chính xác email đã đăng ký với Ban Tổ Chức.
  */
 export function GoogleLoginCard({
   googleClientId,
@@ -156,7 +156,7 @@ export function GoogleLoginCard({
             await onAuthRef.current(res.me);
           } else {
             setErrorText(
-              'Email này không nằm trong danh sách được phép truy cập. Vui lòng dùng đúng email @ncb-bank.vn của bạn.'
+              'Email này không nằm trong danh sách được phép truy cập. Vui lòng dùng đúng email đã đăng ký với Ban Tổ Chức.'
             );
           }
         } catch (err) {
@@ -225,14 +225,14 @@ export function GoogleLoginCard({
             }}
           >
             <Lock size={14} />
-            <span>Xác thực Google theo danh sách TT Data &amp; AIML</span>
+            <span>Xác thực Google theo danh sách khách mời</span>
           </div>
           <h3 style={{ fontSize: '1.45rem', fontWeight: 700, marginBottom: '6px' }}>
-            Đăng nhập bằng Google (@ncb-bank.vn)
+            Đăng nhập bằng tài khoản Google
           </h3>
           <p className="field-hint">
-            Bắt buộc sử dụng tài khoản Google gắn với đúng địa chỉ email công ty{' '}
-            <strong>@ncb-bank.vn</strong> của bạn trong danh sách. Các email không khớp danh sách sẽ không thể truy cập.
+            Vui lòng sử dụng tài khoản Google gắn với{' '}
+            <strong>đúng địa chỉ email đã đăng ký với Ban Tổ Chức</strong>. Các email không nằm trong danh sách sẽ không thể truy cập.
           </p>
         </div>
 
@@ -251,7 +251,7 @@ export function GoogleLoginCard({
               Chế độ Chạy Thử Localhost (Tự động tắt trên Production/Railway)
             </div>
             <p className="field-hint" style={{ marginBottom: '10px' }}>
-              Chọn nhanh bất kỳ thành viên nào để đóng vai thử nghiệm Khai hồ sơ, Sàn Túi Mù, Đấu Giá Kín, Đặt Nước và Đoán Santa ngay trên máy của bạn:
+              Chọn nhanh bất kỳ thành viên nào để đóng vai thử nghiệm Khai hồ sơ, Vòng Quay May Mắn, Đặt Nước và các sự kiện ngay trên máy của bạn:
             </p>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <select
@@ -326,7 +326,7 @@ export function GoogleLoginCard({
                 className="field-hint"
                 style={{ fontWeight: 600, color: 'var(--burgundy)' }}
               >
-                Đang kiểm tra email @ncb-bank.vn với danh sách TT Data &amp; AIML...
+                Đang kiểm tra email với danh sách của Ban Tổ Chức...
               </p>
             )}
 
@@ -346,8 +346,8 @@ export function GoogleLoginCard({
               className="field-hint"
               style={{ textAlign: 'center', maxWidth: '480px', marginTop: '4px' }}
             >
-              Mẹo: Nếu email <code>@ncb-bank.vn</code> của bạn chưa từng đăng ký Google, trong cửa sổ Google bấm{' '}
-              <strong>Tạo tài khoản → Sử dụng địa chỉ email hiện tại của tôi</strong> là dùng được ngay.
+              Mẹo: Nếu email công việc bạn đăng ký với BTC chưa từng tạo tài khoản Google, trong cửa sổ Google hãy chọn{' '}
+              <strong>Tạo tài khoản / Sử dụng địa chỉ email hiện tại của tôi</strong> là đăng nhập được ngay.
             </p>
           </div>
         )}

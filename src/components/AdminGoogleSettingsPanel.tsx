@@ -73,7 +73,7 @@ export function AdminGoogleSettingsPanel({
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <Lock size={18} style={{ color: 'var(--burgundy)' }} />
           <h2 className="admin-panel-title" style={{ marginBottom: 0 }}>
-            Cấu hình Đăng nhập Google (Khớp cứng Email @ncb-bank.vn)
+            Cấu hình Đăng nhập Google (Khớp cứng Email đăng ký với BTC)
           </h2>
         </div>
 
@@ -122,7 +122,7 @@ export function AdminGoogleSettingsPanel({
               (tạo Project mới nếu chưa có, cấu hình OAuth Consent Screen chọn External).
             </li>
             <li>
-              Bấm <strong>Create Credentials</strong> → <strong>OAuth client ID</strong> → Application type chọn{' '}
+              Bấm <strong>Create Credentials</strong> / <strong>OAuth client ID</strong> / Application type chọn{' '}
               <strong>Web application</strong>.
             </li>
             <li>
@@ -155,7 +155,7 @@ export function AdminGoogleSettingsPanel({
             disabled={config.clientIdSource === 'env'}
           />
           <p className="field-hint" style={{ marginTop: '4px' }}>
-            Chế độ bảo mật nghiêm ngặt: Chỉ những tài khoản Google có email trùng khớp với cột Email (<code>@ncb-bank.vn</code>) trong bảng dưới mới được đăng nhập.
+            Chế độ bảo mật nghiêm ngặt: Chỉ những tài khoản Google có email trùng khớp với cột Email đã đăng ký trong bảng dưới mới được đăng nhập.
           </p>
         </div>
 
