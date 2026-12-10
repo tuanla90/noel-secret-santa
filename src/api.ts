@@ -145,6 +145,26 @@ export const api = {
     });
   },
 
+  giftCoinsToColleague(payload: {
+    recipientId: number;
+    amount: number;
+    isAnonymous: boolean;
+    message: string;
+  }): Promise<
+    MePayload & {
+      giftResult: {
+        amount: number;
+        recipientName: string;
+        isAnonymous: boolean;
+      };
+    }
+  > {
+    return apiFetch('/api/events/gift-coins', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   // --- Event Đặt Nước, Thiệp Thông Điệp, Quẻ Bói & Đoán Santa ---
   submitDrinkOrder(payload: {
     drinkName: string;

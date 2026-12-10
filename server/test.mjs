@@ -391,7 +391,7 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + 
   const recClient = new CookieClient(ctx.baseUrl);
   await recClient.request('POST', '/api/auth/google', {
     credential: makeValidGoogleCredential({
-      sub: `sub-target-${recRow.id}`,
+      sub: String(recRow.google_sub || `sub-target-${recRow.id}`),
       email: recRow.email,
       name: recRow.name,
     }),
@@ -437,9 +437,13 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + 
 
   // Recipient correctly locks Suspect #1 = Client 1!
   const xpBeforeScore = buyDis.data.wallet.xpTotal;
+  const altSuspect = clients.find(
+    (c) =>
+      c.guest.id !== Number(recRow.id) && c.guest.id !== clients[1].guest.id
+  );
   const guessRes = await recClient.request('POST', '/api/events/detective/guess', {
     suspect1Id: clients[1].guest.id,
-    suspect2Id: clients[0].guest.id,
+    suspect2Id: altSuspect.guest.id,
   });
   assert.equal(guessRes.status, 200);
 
@@ -502,4 +506,52 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + 
   });
   assert.equal(gmailLogin.status, 200);
   assert.equal(gmailLogin.data.me.guest.id, clients[0].guest.id);
+
+  // --- Peer-to-peer Designated Coin Gifting (Named & Anonymous, zero XP change!) ---
+  const senderBefore = await clients[1].client.request('GET', '/api/me');
+  const receiverBefore = await clients[3].client.request('GET', '/api/me');
+  const sXp0 = senderBefore.data.wallet.xpTotal;
+  const sCoins0 = senderBefore.data.wallet.coinsBalance;
+  const rXp0 = receiverBefore.data.wallet.xpTotal;
+  const rCoins0 = receiverBefore.data.wallet.coinsBalance;
+
+  // Self-gifting MUST fail (400)
+  const selfGift = await clients[1].client.request('POST', '/api/events/gift-coins', {
+    recipientId: clients[1].guest.id,
+    amount: 10,
+    isAnonymous: false,
+    message: 'Tự tặng',
+  });
+  assert.equal(selfGift.status, 400);
+
+  // 1) Named coin gift (25 Xu)
+  const namedGift = await clients[1].client.request('POST', '/api/events/gift-coins', {
+    recipientId: clients[3].guest.id,
+    amount: 25,
+    isAnonymous: false,
+    message: 'Tặng thêm Xu mua vé chỉ định nhé!',
+  });
+  assert.equal(namedGift.status, 200);
+  assert.equal(namedGift.data.wallet.xpTotal, sXp0); // XP unchanged!
+  assert.equal(namedGift.data.wallet.coinsBalance, sCoins0 - 25);
+
+  // 2) Anonymous coin gift (15 Xu)
+  const anonGift = await clients[1].client.request('POST', '/api/events/gift-coins', {
+    recipientId: clients[3].guest.id,
+    amount: 15,
+    isAnonymous: true,
+    message: 'Quà nhỏ bí mật!',
+  });
+  assert.equal(anonGift.status, 200);
+  assert.equal(anonGift.data.wallet.xpTotal, sXp0);
+  assert.equal(anonGift.data.wallet.coinsBalance, sCoins0 - 40);
+
+  const receiverAfter = await clients[3].client.request('GET', '/api/me');
+  assert.equal(receiverAfter.data.wallet.xpTotal, rXp0); // Receiver XP unchanged!
+  assert.equal(receiverAfter.data.wallet.coinsBalance, rCoins0 + 40);
+  const latestRxTx = receiverAfter.data.wallet.transactions[0];
+  const prevRxTx = receiverAfter.data.wallet.transactions[1];
+  assert.ok(latestRxTx.reason.includes('một đồng nghiệp bí mật'));
+  assert.equal(latestRxTx.reason.includes(clients[1].guest.name), false); // Sender name strictly hidden!
+  assert.ok(prevRxTx.reason.includes(clients[1].guest.name));
 });

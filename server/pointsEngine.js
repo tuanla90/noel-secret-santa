@@ -347,3 +347,107 @@ export function getMyWalletSummary(db, guestId) {
     })),
   };
 }
+
+/**
+ * Chuyển/tặng Xu chỉ định giữa 2 người chơi (chỉ chuyển Xu tiêu dùng, giữ nguyên 100% Điểm Xếp Hạng xp_total để chống bơm điểm Top 10).
+ * Hỗ trợ chế độ hiện tên người tặng hoặc tặng ẩn danh kèm lời nhắn.
+ * @param {import('node:sqlite').DatabaseSync} db Kết nối SQLite
+ * @param {{ senderId: number, recipientId: number, amount: number, isAnonymous?: boolean, message?: string }} params
+ */
+export function giftCoinsToGuest(
+  db,
+  { senderId, recipientId, amount, isAnonymous = false, message = '' }
+) {
+  const sId = Number(senderId);
+  const rId = Number(recipientId);
+  const cleanAmount = Math.trunc(Number(amount));
+
+  if (!Number.isInteger(rId) || rId <= 0) {
+    throw new PointsError(400, 'Vui lòng chọn một đồng nghiệp để tặng Xu.');
+  }
+  if (sId === rId) {
+    throw new PointsError(400, 'Bạn không thể tự tặng Xu cho chính mình.');
+  }
+  if (!Number.isInteger(cleanAmount) || cleanAmount < 1 || cleanAmount > 5000) {
+    throw new PointsError(
+      400,
+      'Số Xu tặng mỗi lần phải là số nguyên từ 1 đến 5.000 Xu.'
+    );
+  }
+
+  const cleanMsg = String(message ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 140);
+  const anon = Boolean(isAnonymous);
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const sender = db
+      .prepare(
+        'SELECT id, name, nickname, coins_balance, active FROM guests WHERE id = ?'
+      )
+      .get(sId);
+    if (!sender || !sender.active) {
+      throw new PointsError(404, 'Tài khoản người tặng không hợp lệ.');
+    }
+
+    const recipient = db
+      .prepare('SELECT id, name, nickname, active FROM guests WHERE id = ?')
+      .get(rId);
+    if (!recipient || !recipient.active) {
+      throw new PointsError(
+        404,
+        'Không tìm thấy đồng nghiệp nhận Xu hoặc tài khoản không hoạt động.'
+      );
+    }
+
+    const currentCoins = Number(sender.coins_balance || 0);
+    if (currentCoins < cleanAmount) {
+      throw new PointsError(
+        400,
+        `Số dư Xu không đủ để tặng (cần ${cleanAmount} Xu, ví của bạn hiện có ${currentCoins} Xu).`
+      );
+    }
+
+    const now = new Date().toISOString();
+
+    db.prepare(
+      'UPDATE guests SET coins_balance = coins_balance - ? WHERE id = ?'
+    ).run(cleanAmount, sId);
+    db.prepare(
+      'UPDATE guests SET coins_balance = coins_balance + ? WHERE id = ?'
+    ).run(cleanAmount, rId);
+
+    const senderReason = `Tặng ${cleanAmount} Xu${anon ? ' (ẩn danh)' : ''} cho ${recipient.name}${cleanMsg ? ` — "${cleanMsg}"` : ''}`;
+    const senderDisplay = sender.nickname
+      ? `${sender.name} (${sender.nickname})`
+      : String(sender.name);
+    const recipientReason = anon
+      ? `Nhận ${cleanAmount} Xu từ một đồng nghiệp bí mật${cleanMsg ? ` — "${cleanMsg}"` : ''}`
+      : `Nhận ${cleanAmount} Xu từ ${senderDisplay}${cleanMsg ? ` — "${cleanMsg}"` : ''}`;
+
+    const insertTx = db.prepare(
+      `INSERT INTO point_transactions (
+        guest_id, event_key, xp_delta, coins_delta, reason, dedupe_key, created_at
+      ) VALUES (?, ?, 0, ?, ?, NULL, ?)`
+    );
+
+    insertTx.run(sId, 'coin_gift_sent', -cleanAmount, senderReason, now);
+    insertTx.run(rId, 'coin_gift_received', cleanAmount, recipientReason, now);
+
+    db.exec('COMMIT');
+    return {
+      amount: cleanAmount,
+      recipientName: String(recipient.name),
+      isAnonymous: anon,
+    };
+  } catch (err) {
+    try {
+      db.exec('ROLLBACK');
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
+}

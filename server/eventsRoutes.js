@@ -5,6 +5,7 @@ import {
   POINT_RULES,
   PointsError,
   awardMissionPoints,
+  giftCoinsToGuest,
   spendCoins,
 } from './pointsEngine.js';
 import {
@@ -318,6 +319,24 @@ export function registerGamificationRoutes({
         slotIndex: req.body?.slotIndex,
       });
       return res.json(refreshGuestPayload(req.guest.id));
+    } catch (err) {
+      return handleDomainError(err, res);
+    }
+  });
+
+  app.post('/api/events/gift-coins', requireGuest, (req, res) => {
+    try {
+      const giftResult = giftCoinsToGuest(db, {
+        senderId: req.guest.id,
+        recipientId: req.body?.recipientId,
+        amount: req.body?.amount,
+        isAnonymous: Boolean(req.body?.isAnonymous),
+        message: req.body?.message,
+      });
+      return res.json({
+        ...refreshGuestPayload(req.guest.id),
+        giftResult,
+      });
     } catch (err) {
       return handleDomainError(err, res);
     }

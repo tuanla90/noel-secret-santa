@@ -114,6 +114,10 @@ export function SecretSantaSection({
         <LeaderboardBanner
           leaderboard={effectiveLeaderboard}
           wallet={me?.wallet || null}
+          myGuestId={me?.guest.id || null}
+          mySantaRecipientId={me?.assignment?.recipient.id || null}
+          guests={guests}
+          onMeUpdated={me ? handleMeUpdated : undefined}
         />
 
         <div className="progress-summary">

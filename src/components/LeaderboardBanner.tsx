@@ -1,6 +1,12 @@
 import { useState } from 'react';
-import { Lock, Sparkles } from 'lucide-react';
-import type { AnonymousLeaderboardTop10, WalletSummary } from '../types';
+import { Lock, Send, Sparkles } from 'lucide-react';
+import type {
+  AnonymousLeaderboardTop10,
+  GuestPublicSummary,
+  MePayload,
+  WalletSummary,
+} from '../types';
+import { GiftCoinsModal } from './GiftCoinsModal';
 
 /**
  * Thuộc tính cho Bảng Top 10 Ẩn Danh và Ví Điểm/Xu Cá Nhân.
@@ -8,6 +14,10 @@ import type { AnonymousLeaderboardTop10, WalletSummary } from '../types';
 export interface LeaderboardBannerProps {
   leaderboard: AnonymousLeaderboardTop10;
   wallet?: WalletSummary | null;
+  myGuestId?: number | null;
+  mySantaRecipientId?: number | null;
+  guests?: GuestPublicSummary[];
+  onMeUpdated?: (payload: MePayload) => Promise<void>;
 }
 
 function TrophyVectorIcon({ gold }: { gold?: boolean }) {
@@ -61,8 +71,16 @@ function CoinVectorIcon() {
 export function LeaderboardBanner({
   leaderboard,
   wallet,
+  myGuestId,
+  mySantaRecipientId = null,
+  guests = [],
+  onMeUpdated,
 }: LeaderboardBannerProps) {
   const [showHistory, setShowHistory] = useState(false);
+  const [giftModalOpen, setGiftModalOpen] = useState(false);
+  const [giftSuccessBanner, setGiftSuccessBanner] = useState<string | null>(
+    null
+  );
 
   return (
     <div style={{ marginBottom: '24px' }}>
@@ -146,16 +164,39 @@ export function LeaderboardBanner({
               </div>
             </div>
 
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => setShowHistory((v) => !v)}
-            >
-              {showHistory
-                ? 'Ẩn lịch sử Điểm & Xu'
-                : `Nhật ký Điểm & Xu (${wallet.transactions.length})`}
-            </button>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              {myGuestId && onMeUpdated && (
+                <button
+                  type="button"
+                  id="open-gift-coins-modal-btn"
+                  className="btn btn-forest btn-sm"
+                  onClick={() => {
+                    setGiftSuccessBanner(null);
+                    setGiftModalOpen(true);
+                  }}
+                >
+                  <Send size={14} />
+                  <span>Tặng Xu đồng nghiệp</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setShowHistory((v) => !v)}
+              >
+                {showHistory
+                  ? 'Ẩn lịch sử Điểm & Xu'
+                  : `Nhật ký Điểm & Xu (${wallet.transactions.length})`}
+              </button>
+            </div>
           </div>
+
+          {giftSuccessBanner && (
+            <div className="alert alert-success" style={{ marginTop: '12px' }}>
+              <span>{giftSuccessBanner}</span>
+            </div>
+          )}
 
           {showHistory && (
             <div
@@ -203,6 +244,22 @@ export function LeaderboardBanner({
             </div>
           )}
         </div>
+      )}
+
+      {wallet && myGuestId && onMeUpdated && (
+        <GiftCoinsModal
+          open={giftModalOpen}
+          myGuestId={myGuestId}
+          myCoinsBalance={wallet.coinsBalance}
+          mySantaRecipientId={mySantaRecipientId}
+          guests={guests}
+          onClose={() => setGiftModalOpen(false)}
+          onGifted={async (payload, summaryText) => {
+            await onMeUpdated(payload);
+            setGiftSuccessBanner(summaryText);
+            setShowHistory(true);
+          }}
+        />
       )}
 
       {/* Bảng Top 10 Công Khai: Ẩn Tên & Ẩn Số Xu */}

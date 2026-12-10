@@ -317,7 +317,8 @@ export function EventRulesPage({
               <span>Ví Xu Noel (Dùng mua Hint &amp; Tính năng)</span>
             </div>
             <p className="field-hint" style={{ lineHeight: 1.6 }}>
-              Mỗi nhiệm vụ hoàn thành đều thưởng thêm Xu vào ví riêng. Hãy thoải mái dùng Xu để lọc gu sở thích, quay lại Vòng Quay hoặc mua gợi ý mà không lo ảnh hưởng thứ hạng.
+              Mỗi nhiệm vụ hoàn thành đều thưởng thêm Xu vào ví riêng. Bạn có thể dùng Xu để lọc sở thích, quay lại Vòng Quay, mua Chỉ Định, mua Hint hoặc{' '}
+              <strong>Tặng Xu Chỉ Định cho đồng nghiệp</strong> (hiện tên hoặc ẩn danh) mà không làm thay đổi Điểm Xếp Hạng của cả hai bên.
             </p>
           </div>
 
