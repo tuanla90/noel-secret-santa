@@ -3,6 +3,7 @@ import {
   BookOpen,
   Coins,
   Gift,
+  Globe,
   Lock,
   MessageCircleHeart,
   Send,
@@ -669,14 +670,32 @@ export function EventsHub({
                     />
                   </div>
 
-                  <label className="checkbox-inline">
-                    <input
-                      type="checkbox"
-                      checked={shareToWall}
-                      onChange={(e) => setShareToWall(e.target.checked)}
-                    />
-                    <span>Đăng đồng thời lời nhắn này lên Tường Bí Mật Chung ở cuối trang</span>
-                  </label>
+                  <div className="field">
+                    <span className="field-label">Chế độ gửi thiệp</span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      <button
+                        type="button"
+                        id="whisper-mode-private-btn"
+                        className={`tag-toggle ${!shareToWall ? 'selected' : ''}`}
+                        onClick={() => setShareToWall(false)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                      >
+                        <Lock size={13} />
+                        <span>Chỉ gửi riêng cho người nhận</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        id="whisper-mode-public-btn"
+                        className={`tag-toggle ${shareToWall ? 'selected' : ''}`}
+                        onClick={() => setShareToWall(true)}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                      >
+                        <Globe size={13} />
+                        <span>Gửi riêng &amp; Public cho cả phòng xem</span>
+                      </button>
+                    </div>
+                  </div>
 
                   <button
                     type="submit"
@@ -707,6 +726,21 @@ export function EventsHub({
                           fontSize: '0.88rem',
                         }}
                       >
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            marginBottom: '4px',
+                          }}
+                        >
+                          <span
+                            className={
+                              w.isPublic ? 'badge badge-warn' : 'badge badge-neutral'
+                            }
+                          >
+                            {w.isPublic ? 'Public trên Tường' : 'Gửi riêng 1-1'}
+                          </span>
+                        </div>
                         <div>{w.message}</div>
                         {w.replyMessage && (
                           <div
@@ -924,6 +958,7 @@ export function EventsHub({
         lettersToMySanta={events.whispers.lettersToMySanta}
         onClose={() => setSantaLetterModalOpen(false)}
         onSent={onMeUpdated}
+        onHintsUpdated={onHintsUpdated}
       />
     </div>
   );

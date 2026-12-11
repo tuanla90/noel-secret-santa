@@ -275,6 +275,7 @@ export interface WhisperCardItem {
   alias: string;
   senderName?: string;
   message: string;
+  isPublic?: boolean;
   replyMessage: string;
   repliedAt: string | null;
   createdAt: string;

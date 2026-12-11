@@ -202,7 +202,8 @@ export const api = {
   sendMessageToMySanta(payload: {
     cardTheme: WhisperCardTheme;
     message: string;
-  }): Promise<MePayload> {
+    shareToWall: boolean;
+  }): Promise<MePayload & { hints: SecretHintPublic[] }> {
     return apiFetch('/api/events/message-to-santa', {
       method: 'POST',
       body: JSON.stringify(payload),

@@ -121,6 +121,7 @@ export function SecretSantaSection({
           lettersToMySanta={me?.events.whispers.lettersToMySanta || []}
           guests={guests}
           onMeUpdated={me ? handleMeUpdated : undefined}
+          onHintsUpdated={onHintsUpdated}
         />
 
         <div className="progress-summary">

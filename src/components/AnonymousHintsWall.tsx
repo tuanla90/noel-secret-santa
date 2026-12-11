@@ -22,10 +22,10 @@ export function AnonymousHintsWall({ hints }: AnonymousHintsWallProps) {
     <section className="section hints-wall-section" id="tuong-bi-mat">
       <div className="container">
         <div className="section-header">
-          <p className="section-kicker">Chuỗi Ngày Tạo Bất Ngờ (13/12 – 23/12)</p>
-          <h2 className="section-title">Tường Bí Mật Nhỏ</h2>
+          <p className="section-kicker">Góc Chia Sẻ Chung Của Cả Phòng</p>
+          <h2 className="section-title">Tường Thư &amp; Bí Mật Công Khai</h2>
           <p className="section-desc">
-            Những lời nhắn ẩn danh hoặc manh mối nho nhỏ từ các Ông Già Noel bí mật gửi tới người bạn của mình.
+            Những bức thư công khai gửi tới Ông Già Noel và lời nhắn từ các Santa chọn chế độ Public cho toàn bộ mọi người cùng đọc.
           </p>
         </div>
 

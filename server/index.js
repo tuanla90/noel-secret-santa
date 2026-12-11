@@ -172,18 +172,20 @@ export function createApp(options = {}) {
     return dbConn
       .prepare(
         `
-        SELECT h.id, g.name AS recipient_name, h.alias, h.message, h.created_at
+        SELECT h.id, g.name AS recipient_name, h.target_label, h.alias, h.message, h.created_at
         FROM secret_hints h
         JOIN guests g ON g.id = h.recipient_id
         WHERE g.active = 1
-        ORDER BY h.created_at DESC
-        LIMIT 40
+        ORDER BY h.id DESC
+        LIMIT 50
       `
       )
       .all()
       .map((r) => ({
         id: Number(r.id),
-        recipientName: r.recipient_name,
+        recipientName: r.target_label
+          ? String(r.target_label)
+          : String(r.recipient_name),
         alias: r.alias,
         message: r.message,
         createdAt: r.created_at,

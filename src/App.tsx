@@ -6,6 +6,7 @@ import { EventRulesPage } from './components/EventRulesPage';
 import { Header } from './components/Header';
 import { HeroInvitation } from './components/HeroInvitation';
 import { MilestoneAndInfo } from './components/MilestoneSection';
+import { QuickJumpNav } from './components/QuickJumpNav';
 import { SecretSantaSection } from './components/SecretSantaSection';
 import { SnowCanvas } from './components/SnowCanvas';
 import type { MePayload, PublicOverviewResponse, SecretHintPublic } from './types';
@@ -108,8 +109,10 @@ export function App() {
 
   const eventTitle = overview?.event.title || 'Đêm Giáng Sinh Ấm Áp';
 
+  const showQuickDock = route === '/' && !loading && Boolean(overview);
+
   return (
-    <>
+    <div className={showQuickDock ? 'has-quick-jump-dock' : undefined}>
       <SnowCanvas enabled={snowEnabled} />
 
       <Header
@@ -178,6 +181,13 @@ export function App() {
         </main>
       )}
 
+      {showQuickDock && overview && (
+        <QuickJumpNav
+          isLoggedIn={Boolean(me)}
+          publicLettersCount={overview.hints.length}
+        />
+      )}
+
       <footer className="site-footer">
         <div className="container">
           <p className="font-script" style={{ fontSize: '2rem', color: '#ffffff' }}>
@@ -214,7 +224,7 @@ export function App() {
           </div>
         </div>
       </footer>
-    </>
+    </div>
   );
 }
 

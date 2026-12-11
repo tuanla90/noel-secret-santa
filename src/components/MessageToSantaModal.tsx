@@ -1,10 +1,22 @@
 import { useEffect, useState } from 'react';
-import { Coins, Lock, MessageCircleHeart, Send, X } from 'lucide-react';
+import {
+  Coins,
+  Globe,
+  Lock,
+  MessageCircleHeart,
+  Send,
+  X,
+} from 'lucide-react';
 import { api, ApiError } from '../api';
-import type { MePayload, WhisperCardItem, WhisperCardTheme } from '../types';
+import type {
+  MePayload,
+  SecretHintPublic,
+  WhisperCardItem,
+  WhisperCardTheme,
+} from '../types';
 
 /**
- * Thuộc tính cho Popup Tiêu Xu Gửi Tin Nhắn Trực Tiếp Đến Santa Của Mình.
+ * Thuộc tính cho Popup Tiêu Xu Gửi Tin Nhắn Trực Tiếp Đến Santa Của Mình (Gửi riêng hoặc Public cho cả phòng xem).
  */
 export interface MessageToSantaModalProps {
   open: boolean;
@@ -14,6 +26,7 @@ export interface MessageToSantaModalProps {
   lettersToMySanta: WhisperCardItem[];
   onClose: () => void;
   onSent: (payload: MePayload) => Promise<void>;
+  onHintsUpdated?: (hints: SecretHintPublic[]) => void;
 }
 
 const CARD_THEMES: Record<
@@ -38,8 +51,8 @@ const CARD_THEMES: Record<
 };
 
 /**
- * Hộp thoại cho phép người chơi tiêu Xu để chủ động gửi thư nhắn trực tiếp tới Ông Già Noel đang chuẩn bị quà cho mình
- * (mà không cần biết Santa là ai), đồng thời xem lại các thư đã gửi và lời phản hồi ẩn danh từ Santa.
+ * Hộp thoại cho phép người chơi tiêu Xu chủ động gửi thư nhắn trực tiếp tới Ông Già Noel của mình,
+ * hỗ trợ chọn Gửi riêng (chỉ Santa đọc được) hoặc Đăng công khai lên Tường chung cho toàn bộ mọi người cùng xem.
  */
 export function MessageToSantaModal({
   open,
@@ -49,8 +62,10 @@ export function MessageToSantaModal({
   lettersToMySanta,
   onClose,
   onSent,
+  onHintsUpdated,
 }: MessageToSantaModalProps) {
   const [cardTheme, setCardTheme] = useState<WhisperCardTheme>('crimson_wax');
+  const [shareToWall, setShareToWall] = useState<boolean>(false);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
@@ -83,11 +98,17 @@ export function MessageToSantaModal({
       const res = await api.sendMessageToMySanta({
         cardTheme,
         message: message.trim(),
+        shareToWall,
       });
       setMessage('');
+      if (res.hints && onHintsUpdated) {
+        onHintsUpdated(res.hints);
+      }
       await onSent(res);
       setSuccessText(
-        `Đã chuyển thư trực tiếp tới hộp thư riêng của Ông Già Noel đang tặng quà bạn (-${costCoins} Xu)!`
+        shareToWall
+          ? `Đã gửi thư tới Santa của bạn và đăng công khai lên Tường Bí Mật Chung (-${costCoins} Xu)!`
+          : `Đã chuyển thư riêng trực tiếp vào hộp thư của Ông Già Noel đang tặng quà bạn (-${costCoins} Xu)!`
       );
     } catch (err) {
       setErrorText(
@@ -111,7 +132,7 @@ export function MessageToSantaModal({
       <div
         className="modal-card"
         style={{
-          maxWidth: '590px',
+          maxWidth: '600px',
           width: '94vw',
           maxHeight: '90vh',
           overflowY: 'auto',
@@ -147,7 +168,7 @@ export function MessageToSantaModal({
             <h3
               id="message-to-santa-modal-title"
               className="modal-title"
-              style={{ fontSize: '1.4rem', marginTop: '4px' }}
+              style={{ fontSize: '1.38rem', marginTop: '4px' }}
             >
               Gửi Tin Nhắn Đến Ông Già Noel Của Mình
             </h3>
@@ -194,9 +215,41 @@ export function MessageToSantaModal({
             </span>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="form-stack" style={{ gap: '12px' }}>
+          <form onSubmit={handleSubmit} className="form-stack" style={{ gap: '13px' }}>
             <div className="field">
-              <span className="field-label">Chọn màu phong bì</span>
+              <span className="field-label">1. Chọn chế độ gửi thư</span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                <button
+                  type="button"
+                  id="santa-letter-mode-private"
+                  className={`tag-toggle ${!shareToWall ? 'selected' : ''}`}
+                  onClick={() => setShareToWall(false)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Lock size={14} />
+                  <span>Chỉ gửi riêng cho Santa đọc</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="santa-letter-mode-public"
+                  className={`tag-toggle ${shareToWall ? 'selected' : ''}`}
+                  onClick={() => setShareToWall(true)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Globe size={14} />
+                  <span>Gửi Santa &amp; Public cho toàn bộ mọi người xem</span>
+                </button>
+              </div>
+              <span className="field-hint" style={{ marginTop: '4px' }}>
+                {shareToWall
+                  ? 'Bức thư vừa vào hộp thư riêng của Santa bạn, vừa hiển thị trên Tường Thư Công Khai ở trang chủ (vẫn giấu kín tên thật của Santa!).'
+                  : 'Bảo mật 1-1: Chỉ duy nhất Ông Già Noel đang chuẩn bị quà cho bạn mới đọc được bức thư này.'}
+              </span>
+            </div>
+
+            <div className="field">
+              <span className="field-label">2. Chọn màu phong bì</span>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                 {(Object.keys(CARD_THEMES) as WhisperCardTheme[]).map((th) => (
                   <button
@@ -213,7 +266,7 @@ export function MessageToSantaModal({
 
             <div className="field">
               <label className="field-label" htmlFor="letter-to-santa-textarea">
-                Nội dung nhắn gửi tới Ông Già Noel của bạn *
+                3. Nội dung nhắn gửi tới Ông Già Noel của bạn *
               </label>
               <textarea
                 id="letter-to-santa-textarea"
@@ -266,7 +319,9 @@ export function MessageToSantaModal({
                     ? 'Đang chuyển thư...'
                     : insufficientCoins
                       ? `Thiếu Xu (Cần ${costCoins} Xu)`
-                      : `Gửi Thư Đến Santa Của Tôi (-${costCoins} Xu)`}
+                      : shareToWall
+                        ? `Gửi & Public Lên Tường (-${costCoins} Xu)`
+                        : `Gửi Riêng Tới Santa (-${costCoins} Xu)`}
                 </span>
               </button>
             </div>
@@ -296,6 +351,32 @@ export function MessageToSantaModal({
                     fontSize: '0.9rem',
                   }}
                 >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: '6px',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    <span
+                      className={
+                        item.isPublic ? 'badge badge-warn' : 'badge badge-neutral'
+                      }
+                    >
+                      {item.isPublic ? (
+                        <>
+                          <Globe size={11} />
+                          <span>Đã public lên Tường chung</span>
+                        </>
+                      ) : (
+                        <>
+                          <Lock size={11} />
+                          <span>Gửi riêng 1-1</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
                   <div>{item.message}</div>
                   {item.replyMessage ? (
                     <div

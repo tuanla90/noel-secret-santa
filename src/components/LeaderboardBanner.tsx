@@ -4,6 +4,7 @@ import type {
   AnonymousLeaderboardTop10,
   GuestPublicSummary,
   MePayload,
+  SecretHintPublic,
   WalletSummary,
   WhisperCardItem,
 } from '../types';
@@ -23,6 +24,7 @@ export interface LeaderboardBannerProps {
   lettersToMySanta?: WhisperCardItem[];
   guests?: GuestPublicSummary[];
   onMeUpdated?: (payload: MePayload) => Promise<void>;
+  onHintsUpdated?: (hints: SecretHintPublic[]) => void;
 }
 
 function TrophyVectorIcon({ gold }: { gold?: boolean }) {
@@ -83,6 +85,7 @@ export function LeaderboardBanner({
   lettersToMySanta = [],
   guests = [],
   onMeUpdated,
+  onHintsUpdated,
 }: LeaderboardBannerProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [giftModalOpen, setGiftModalOpen] = useState(false);
@@ -300,6 +303,7 @@ export function LeaderboardBanner({
             lettersToMySanta={lettersToMySanta}
             onClose={() => setSantaLetterModalOpen(false)}
             onSent={onMeUpdated}
+            onHintsUpdated={onHintsUpdated}
           />
         </>
       )}

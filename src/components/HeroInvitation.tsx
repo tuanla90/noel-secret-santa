@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Gift } from 'lucide-react';
+import { Award, CalendarDays, Gift, MessageCircleHeart } from 'lucide-react';
 import type { EventSettings } from '../types';
 import { ChibiHeroScene, SnowflakeWaveDivider } from './ChibiIllustrations';
 
@@ -86,19 +86,46 @@ export function HeroInvitation({ event, isGuestLoggedIn }: HeroInvitationProps) 
 
           <div className="hero-cta-row">
             <a
-              href="#secret-santa"
+              href={isGuestLoggedIn ? '#guest-workspace' : '#secret-santa'}
               id="hero-cta-secret-santa"
               className="btn btn-primary btn-lg"
             >
               <Gift size={18} />
               <span>
                 {isGuestLoggedIn
-                  ? 'Vào góc Secret Santa của tôi'
+                  ? 'Nhảy thẳng tới Khu Chơi của tôi'
                   : 'Đăng Ký & Chọn Secret Santa'}
               </span>
             </a>
-            <a href="#hanh-trinh" className="btn btn-outline btn-lg">
-              Xem các mốc Noel
+            <a href="#thong-tin-tiec" className="btn btn-outline btn-lg">
+              Thời gian &amp; Địa điểm tiệc
+            </a>
+          </div>
+
+          <div
+            className="hero-quick-jump-strip"
+            aria-label="Lối tắt chuyển nhanh trên trang chủ"
+          >
+            <a
+              href={
+                isGuestLoggedIn
+                  ? '#my-wallet-card'
+                  : '#anonymous-top10-leaderboard'
+              }
+              className="hero-quick-jump-chip"
+            >
+              <Award size={14} />
+              <span>{isGuestLoggedIn ? 'Ví Xu & Top 10' : 'Bảng Top 10'}</span>
+            </a>
+
+            <a href="#tuong-bi-mat" className="hero-quick-jump-chip">
+              <MessageCircleHeart size={14} />
+              <span>Tường Thư Public</span>
+            </a>
+
+            <a href="#hanh-trinh" className="hero-quick-jump-chip">
+              <CalendarDays size={14} />
+              <span>Các mốc hành trình</span>
             </a>
           </div>
         </div>

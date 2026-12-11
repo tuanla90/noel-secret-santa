@@ -424,15 +424,21 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + 
   );
   assert.equal(repRes.status, 200);
 
-  // Recipient proactively spends 25 Xu to send a direct message TO their unknown Santa, and Santa replies anonymously!
+  // Recipient proactively spends 25 Xu to send a PUBLIC message TO their unknown Santa, and Santa replies anonymously!
   const coinsBeforeLetter = repRes.data.wallet.coinsBalance;
   const letterRes = await recClient.request('POST', '/api/events/message-to-santa', {
     cardTheme: 'golden_star',
     message: 'Ông Già Noel ơi nhớ giữ ấm nhé, bật mí 1 chút về bạn đi!',
+    shareToWall: true,
   });
   assert.equal(letterRes.status, 201);
   assert.equal(letterRes.data.wallet.coinsBalance, coinsBeforeLetter - 25);
   assert.equal(letterRes.data.events.whispers.lettersToMySanta.length, 1);
+  assert.equal(letterRes.data.events.whispers.lettersToMySanta[0].isPublic, true);
+  assert.ok(
+    letterRes.data.hints[0].recipientName.startsWith('Ông Già Noel của ')
+  );
+  const hintsCountAfterPublicLetter = letterRes.data.hints.length;
   const letterId = letterRes.data.events.whispers.lettersToMySanta[0].id;
 
   const santaInboxCheck = await clients[1].client.request('GET', '/api/me');
@@ -468,6 +474,16 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + 
     radarRes.data.events.detective.eliminatedIds.includes(clients[1].guest.id),
     false // Real Santa MUST NEVER be eliminated by Radar!
   );
+
+  // Also test PRIVATE letter to Santa (shareToWall: false) -> MUST NOT appear on public hints wall!
+  const privLetter = await recClient.request('POST', '/api/events/message-to-santa', {
+    cardTheme: 'warm_pine',
+    message: 'Thư mật chỉ riêng Santa đọc được thôi nhé!',
+    shareToWall: false,
+  });
+  assert.equal(privLetter.status, 201);
+  assert.equal(privLetter.data.events.whispers.lettersToMySanta[0].isPublic, false);
+  assert.equal(privLetter.data.hints.length, hintsCountAfterPublicLetter);
 
   // Recipient correctly locks Suspect #1 = Client 1!
   const xpBeforeScore = buyDis.data.wallet.xpTotal;

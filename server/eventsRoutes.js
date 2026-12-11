@@ -119,6 +119,7 @@ export function buildMyEventsBundle(db, cryptoCtx, guestRow) {
     cardTheme: String(w.card_theme),
     alias: String(w.alias),
     message: String(w.message),
+    isPublic: Boolean(w.is_public),
     replyMessage: String(w.reply_message || ''),
     repliedAt: w.replied_at ? String(w.replied_at) : null,
     createdAt: String(w.created_at),
@@ -126,28 +127,28 @@ export function buildMyEventsBundle(db, cryptoCtx, guestRow) {
 
   const sentWhispers = db
     .prepare(
-      "SELECT id, card_theme, alias, message, reply_message, replied_at, created_at FROM secret_whispers WHERE giver_id = ? AND direction = 'santa_to_recipient' ORDER BY id DESC"
+      "SELECT id, card_theme, alias, message, is_public, reply_message, replied_at, created_at FROM secret_whispers WHERE giver_id = ? AND direction = 'santa_to_recipient' ORDER BY id DESC"
     )
     .all(guestId)
     .map(formatWhisperRow);
 
   const inboxWhispers = db
     .prepare(
-      "SELECT id, card_theme, alias, message, reply_message, replied_at, created_at FROM secret_whispers WHERE recipient_id = ? AND direction = 'santa_to_recipient' ORDER BY id DESC"
+      "SELECT id, card_theme, alias, message, is_public, reply_message, replied_at, created_at FROM secret_whispers WHERE recipient_id = ? AND direction = 'santa_to_recipient' ORDER BY id DESC"
     )
     .all(guestId)
     .map(formatWhisperRow);
 
   const lettersToMySanta = db
     .prepare(
-      "SELECT id, card_theme, alias, message, reply_message, replied_at, created_at FROM secret_whispers WHERE recipient_id = ? AND direction = 'recipient_to_santa' ORDER BY id DESC"
+      "SELECT id, card_theme, alias, message, is_public, reply_message, replied_at, created_at FROM secret_whispers WHERE recipient_id = ? AND direction = 'recipient_to_santa' ORDER BY id DESC"
     )
     .all(guestId)
     .map(formatWhisperRow);
 
   const lettersFromMyRecipient = db
     .prepare(
-      `SELECT w.id, w.card_theme, w.alias, w.message, w.reply_message, w.replied_at, w.created_at, g.name AS sender_name
+      `SELECT w.id, w.card_theme, w.alias, w.message, w.is_public, w.reply_message, w.replied_at, w.created_at, g.name AS sender_name
        FROM secret_whispers w
        JOIN guests g ON g.id = w.recipient_id
        WHERE w.giver_id = ? AND w.direction = 'recipient_to_santa'
@@ -530,14 +531,15 @@ export function registerGamificationRoutes({
     try {
       db.prepare(
         `INSERT INTO secret_whispers (
-          giver_id, recipient_id, direction, card_theme, alias, message, reply_message, replied_at, created_at
-        ) VALUES (?, ?, 'santa_to_recipient', ?, ?, ?, '', NULL, ?)`
+          giver_id, recipient_id, direction, card_theme, alias, message, is_public, reply_message, replied_at, created_at
+        ) VALUES (?, ?, 'santa_to_recipient', ?, ?, ?, ?, '', NULL, ?)`
       ).run(
         req.guest.id,
         assignment.recipient.id,
         cardTheme,
         alias,
         message,
+        shareToWall ? 1 : 0,
         now
       );
 
@@ -637,6 +639,7 @@ export function registerGamificationRoutes({
         ? req.body.cardTheme
         : 'warm_pine';
       const message = String(req.body?.message ?? '').trim().slice(0, 400);
+      const shareToWall = Boolean(req.body?.shareToWall);
       if (!message) {
         return res.status(400).json({
           error: 'Vui lòng nhập nội dung tin nhắn bạn muốn gửi tới Santa của mình.',
@@ -654,6 +657,7 @@ export function registerGamificationRoutes({
         });
       }
 
+      const senderName = String(req.guest.name || 'Người nhận quà');
       const now = new Date().toISOString();
       db.exec('BEGIN IMMEDIATE');
       try {
@@ -661,21 +665,38 @@ export function registerGamificationRoutes({
           guestId: req.guest.id,
           eventKey: 'message_to_santa',
           coinsCost: POINT_RULES.COST_MESSAGE_TO_SANTA,
-          reason: 'Gửi thư nhắn trực tiếp tới Ông Già Noel của mình',
+          reason: shareToWall
+            ? 'Gửi thư tới Ông Già Noel của mình (kèm đăng công khai lên Tường chung)'
+            : 'Gửi thư riêng tới Ông Già Noel của mình',
         });
 
         db.prepare(
           `INSERT INTO secret_whispers (
-            giver_id, recipient_id, direction, card_theme, alias, message, reply_message, replied_at, created_at
-          ) VALUES (?, ?, 'recipient_to_santa', ?, ?, ?, '', NULL, ?)`
+            giver_id, recipient_id, direction, card_theme, alias, message, is_public, reply_message, replied_at, created_at
+          ) VALUES (?, ?, 'recipient_to_santa', ?, ?, ?, ?, '', NULL, ?)`
         ).run(
           Number(santaRow.id),
           Number(req.guest.id),
           cardTheme,
-          String(req.guest.name || 'Người nhận quà'),
+          senderName,
           message,
+          shareToWall ? 1 : 0,
           now
         );
+
+        if (shareToWall) {
+          const senderHmac = cryptoCtx.blindIndex('letter_to_santa', req.guest.id);
+          db.prepare(
+            'INSERT INTO secret_hints (giver_hmac, recipient_id, target_label, alias, message, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+          ).run(
+            senderHmac,
+            Number(req.guest.id),
+            `Ông Già Noel của ${senderName}`,
+            senderName,
+            message.slice(0, 280),
+            now
+          );
+        }
 
         db.exec('COMMIT');
       } catch (err) {
@@ -687,7 +708,10 @@ export function registerGamificationRoutes({
         throw err;
       }
 
-      return res.status(201).json(refreshGuestPayload(req.guest.id));
+      return res.status(201).json({
+        ...refreshGuestPayload(req.guest.id),
+        hints: getPublicHints(db),
+      });
     } catch (err) {
       return handleDomainError(err, res);
     }

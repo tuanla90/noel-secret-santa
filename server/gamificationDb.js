@@ -172,6 +172,20 @@ export function migrateGamificationSchema(db) {
       "ALTER TABLE secret_whispers ADD COLUMN direction TEXT NOT NULL DEFAULT 'santa_to_recipient';"
     );
   }
+  if (!whisperCols.has('is_public')) {
+    db.exec(
+      'ALTER TABLE secret_whispers ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0;'
+    );
+  }
+
+  const hintCols = new Set(
+    db.prepare('PRAGMA table_info(secret_hints)').all().map((c) => String(c.name))
+  );
+  if (hintCols.size > 0 && !hintCols.has('target_label')) {
+    db.exec(
+      "ALTER TABLE secret_hints ADD COLUMN target_label TEXT NOT NULL DEFAULT '';"
+    );
+  }
 
   const detCols = new Set(
     db.prepare('PRAGMA table_info(santa_detective)').all().map((c) => String(c.name))

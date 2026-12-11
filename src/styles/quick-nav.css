@@ -1,0 +1,154 @@
+/* Scroll offset for quick-jump anchor targets below sticky header */
+#my-wallet-card,
+#anonymous-top10-leaderboard,
+#guest-workspace,
+#google-login-card,
+#hanh-trinh,
+#thong-tin-tiec,
+#tuong-bi-mat {
+  scroll-margin-top: 82px;
+}
+
+/* Quick-Jump pills right inside HeroInvitation */
+.hero-quick-jump-strip {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.hero-quick-jump-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(163, 13, 20, 0.22);
+  background: #fff7f5;
+  color: var(--ink-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+  transition: background-color 0.15s ease, transform 0.12s ease, border-color 0.15s ease;
+}
+
+.hero-quick-jump-chip:hover {
+  background: #fdeae6;
+  border-color: var(--xmas-red);
+  text-decoration: none;
+}
+
+/* Fixed Bottom Dock on Mobile (< 860px) & Floating Pill Dock on Desktop */
+.quick-jump-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 38;
+  background: rgba(255, 253, 250, 0.96);
+  backdrop-filter: blur(12px);
+  border-top: 1.5px solid rgba(163, 13, 20, 0.2);
+  box-shadow: 0 -6px 24px rgba(55, 18, 18, 0.14);
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+}
+
+.quick-jump-dock-inner {
+  max-width: 560px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  align-items: center;
+}
+
+.quick-jump-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 48px;
+  padding: 5px 4px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.1;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.quick-jump-btn:active {
+  transform: scale(0.96);
+}
+
+.quick-jump-btn.active {
+  color: var(--xmas-red);
+  background: rgba(163, 13, 20, 0.09);
+}
+
+.quick-jump-btn.primary-center {
+  background: var(--xmas-red);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(163, 13, 20, 0.28);
+}
+
+.quick-jump-btn.primary-center.active {
+  background: #880910;
+  color: #ffffff;
+}
+
+.quick-jump-count {
+  position: absolute;
+  top: 2px;
+  right: 8px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--pine-green, #146b53);
+  color: #ffffff;
+  font-size: 0.65rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.has-quick-jump-dock .site-footer {
+  padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 860px) {
+  .quick-jump-dock {
+    left: auto;
+    right: 20px;
+    bottom: 18px;
+    width: auto;
+    border-radius: 999px;
+    border: 1.5px solid rgba(163, 13, 20, 0.22);
+    box-shadow: 0 10px 30px rgba(45, 16, 16, 0.18);
+    padding: 6px 10px;
+  }
+
+  .quick-jump-dock-inner {
+    display: flex;
+    gap: 6px;
+  }
+
+  .quick-jump-btn {
+    flex-direction: row;
+    gap: 6px;
+    min-height: 38px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+  }
+
+  .quick-jump-count {
+    position: static;
+  }
+}
