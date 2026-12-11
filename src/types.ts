@@ -263,6 +263,7 @@ export interface MyDrinkOrderItem {
   iceLevel: string;
   toppingNote: string;
   cupMessage: string;
+  isVip: boolean;
   updatedAt: string;
 }
 
@@ -272,6 +273,7 @@ export interface WhisperCardItem {
   id: number;
   cardTheme: WhisperCardTheme;
   alias: string;
+  senderName?: string;
   message: string;
   replyMessage: string;
   repliedAt: string | null;
@@ -300,12 +302,21 @@ export interface MyEventsBundle {
     open: boolean;
     shopName: string;
     menuItems: string[];
+    vipUpgradeCost: number;
     myOrder: MyDrinkOrderItem | null;
+    incomingDrink: {
+      hasOrder: boolean;
+      isVip: boolean;
+    };
   };
   whispers: {
     open: boolean;
+    hasIncomingSanta: boolean;
+    messageToSantaCost: number;
     sent: WhisperCardItem[];
     inbox: WhisperCardItem[];
+    lettersToMySanta: WhisperCardItem[];
+    lettersFromMyRecipient: WhisperCardItem[];
   };
   detective: {
     fortuneOpen: boolean;
@@ -320,6 +331,11 @@ export interface MyEventsBundle {
     santaDislikesText: string | null;
     tagHintCost: number;
     dislikesHintCost: number;
+    radarCost: number;
+    radarBatchSize: number;
+    radarUses: number;
+    radarMaxUses: number;
+    eliminatedIds: number[];
     suspect1Id: number | null;
     suspect2Id: number | null;
     scoredXp: number | null;

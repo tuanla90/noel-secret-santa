@@ -22,3 +22,9 @@
 
 - **`server/pointsEngine.js` & `server/eventsRoutes.js`**: Bổ sung giao dịch nguyên tử `giftCoinsToGuest` (`POST /api/events/gift-coins`) cho phép người chơi trích ví Xu tiêu dùng tặng chỉ định cho đồng nghiệp (tùy chọn hiện tên hoặc tặng ẩn danh kèm lời chúc), giữ nguyên 100% `xp_total` của cả hai bên để chống bơm điểm Top 10.
 - **`src/components/GiftCoinsModal.tsx`, `src/components/LeaderboardBanner.tsx`, `src/components/EventRulesPage.tsx`**: Bổ sung nút **`Tặng Xu đồng nghiệp`** ngay tại thanh Ví Xu Noel kèm Popup tìm kiếm đồng nghiệp, nút chọn nhanh Người nhận Secret Santa (tự bật ẩn danh + cảnh báo chống lộ danh tính) và ghi nhận chi tiết trong Nhật ký Điểm & Xu.
+
+## 2026-12-11 — Bộ 3 Tính Năng Tiêu Xu: Gửi Thư Tới Santa, Nâng Cấp Ly Nước VIP & Radar Loại Trừ Nhiễu
+
+- **Gửi thư trực tiếp đến Santa của mình (`-25 Xu` — `src/components/MessageToSantaModal.tsx`, `server/eventsRoutes.js`)**: Người chơi đã có Santa có thể bấm nút **`Nhắn cho Santa của tôi (-25 Xu)`** ngay trên Ví Xu Noel hoặc trong Hộp thư để chủ động gửi thư trực tiếp tới Ông Già Noel của mình mà không lộ danh tính Santa; Santa nhận được thư và có thể phản hồi ẩn danh (`0 Xu`).
+- **Nâng cấp Ly Nước VIP (`-50 Xu` — `src/components/EventsHub.tsx`, `server/eventsRoutes.js`, `server/adminEventsRoutes.js`)**: Santa có thể chi `50 Xu` nâng cấp đơn nước của người nhận lên hạng **VIP (Upsize / Full Topping)** — tự động xuất cột `Hạng ly (Tiêu chuẩn / VIP)` trong file CSV của BTC và hiện thông báo chúc mừng ẩn danh cho người nhận.
+- **Radar Loại Trừ Nhiễu (`-60 Xu / lượt`, tối đa 3 lượt — `server/detectiveRoutes.js`, `src/components/DetectiveAndFortunePanel.tsx`)**: Tại Phòng Thám Tử Đoán Santa, mỗi lần kích hoạt Radar sẽ gạch tên ngẫu nhiên 5 đồng nghiệp chắc chắn KHÔNG PHẢI Santa khỏi Sổ tay đối chiếu và khóa chọn nhầm trong ô Nghi phạm, đồng thời tách mô-đun `server/detectiveRoutes.js` gọn nhẹ.

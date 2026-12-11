@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { formatGuestPublicProfile } from './db.js';
 import { getAllEventPhases } from './gamificationDb.js';
 import {
@@ -16,6 +15,7 @@ import {
   purchaseTagFilterForBlindBox,
 } from './blindBoxAuction.js';
 import { registerAdminEventsRoutes } from './adminEventsRoutes.js';
+import { registerDetectiveAndFortuneRoutes } from './detectiveRoutes.js';
 import {
   SecretSantaError,
   getAssignmentForGiver,
@@ -90,7 +90,7 @@ export function buildMyEventsBundle(db, cryptoCtx, guestRow) {
   // 1. Sàn Túi Mù & Đấu Giá
   const arena = getBlindBoxArenaPayload(db, cryptoCtx, guestId);
 
-  // 2. Đơn đặt nước Santa đặt cho người nhận của mình
+  // 2. Đơn đặt nước Santa đặt cho người nhận của mình + Thông báo ly VIP người nhận được hưởng
   const myDrinkOrderRow = db
     .prepare('SELECT * FROM drink_orders WHERE giver_id = ?')
     .get(guestId);
@@ -101,39 +101,62 @@ export function buildMyEventsBundle(db, cryptoCtx, guestRow) {
         iceLevel: String(myDrinkOrderRow.ice_level),
         toppingNote: String(myDrinkOrderRow.topping_note || ''),
         cupMessage: String(myDrinkOrderRow.cup_message || ''),
+        isVip: Boolean(myDrinkOrderRow.is_vip),
         updatedAt: String(myDrinkOrderRow.updated_at),
       }
     : null;
 
-  // 3. Thiệp Thông Điệp đã gửi (vai Santa) & Hộp Thư Mật nhận được (vai Người nhận — ẩn tuyệt đối giver_id!)
+  const incomingDrinkRow = db
+    .prepare('SELECT is_vip FROM drink_orders WHERE recipient_id = ?')
+    .get(guestId);
+  const incomingDrink = incomingDrinkRow
+    ? { hasOrder: true, isVip: Boolean(incomingDrinkRow.is_vip) }
+    : { hasOrder: false, isVip: false };
+
+  // 3. Thiệp hai chiều: Santa -> Người nhận & Người nhận -> Santa (-25 Xu, bảo mật tuyệt đối giver_id đối với Người nhận!)
+  const formatWhisperRow = (w) => ({
+    id: Number(w.id),
+    cardTheme: String(w.card_theme),
+    alias: String(w.alias),
+    message: String(w.message),
+    replyMessage: String(w.reply_message || ''),
+    repliedAt: w.replied_at ? String(w.replied_at) : null,
+    createdAt: String(w.created_at),
+  });
+
   const sentWhispers = db
     .prepare(
-      'SELECT id, card_theme, alias, message, reply_message, replied_at, created_at FROM secret_whispers WHERE giver_id = ? ORDER BY id DESC'
+      "SELECT id, card_theme, alias, message, reply_message, replied_at, created_at FROM secret_whispers WHERE giver_id = ? AND direction = 'santa_to_recipient' ORDER BY id DESC"
     )
     .all(guestId)
-    .map((w) => ({
-      id: Number(w.id),
-      cardTheme: String(w.card_theme),
-      alias: String(w.alias),
-      message: String(w.message),
-      replyMessage: String(w.reply_message || ''),
-      repliedAt: w.replied_at ? String(w.replied_at) : null,
-      createdAt: String(w.created_at),
-    }));
+    .map(formatWhisperRow);
 
   const inboxWhispers = db
     .prepare(
-      'SELECT id, card_theme, alias, message, reply_message, replied_at, created_at FROM secret_whispers WHERE recipient_id = ? ORDER BY id DESC'
+      "SELECT id, card_theme, alias, message, reply_message, replied_at, created_at FROM secret_whispers WHERE recipient_id = ? AND direction = 'santa_to_recipient' ORDER BY id DESC"
+    )
+    .all(guestId)
+    .map(formatWhisperRow);
+
+  const lettersToMySanta = db
+    .prepare(
+      "SELECT id, card_theme, alias, message, reply_message, replied_at, created_at FROM secret_whispers WHERE recipient_id = ? AND direction = 'recipient_to_santa' ORDER BY id DESC"
+    )
+    .all(guestId)
+    .map(formatWhisperRow);
+
+  const lettersFromMyRecipient = db
+    .prepare(
+      `SELECT w.id, w.card_theme, w.alias, w.message, w.reply_message, w.replied_at, w.created_at, g.name AS sender_name
+       FROM secret_whispers w
+       JOIN guests g ON g.id = w.recipient_id
+       WHERE w.giver_id = ? AND w.direction = 'recipient_to_santa'
+       ORDER BY w.id DESC`
     )
     .all(guestId)
     .map((w) => ({
-      id: Number(w.id),
-      cardTheme: String(w.card_theme),
-      alias: String(w.alias),
-      message: String(w.message),
-      replyMessage: String(w.reply_message || ''),
-      repliedAt: w.replied_at ? String(w.replied_at) : null,
-      createdAt: String(w.created_at),
+      ...formatWhisperRow(w),
+      senderName: String(w.sender_name || ''),
     }));
 
   // 4. Quẻ Bói Hợp Cạ & Thám Tử Đoán Santa
@@ -215,12 +238,18 @@ export function buildMyEventsBundle(db, cryptoCtx, guestRow) {
       menuItems: Array.isArray(phases.drink_order?.config?.menuItems)
         ? phases.drink_order.config.menuItems.map(String)
         : [],
+      vipUpgradeCost: POINT_RULES.COST_VIP_DRINK_UPGRADE,
       myOrder: myDrinkOrder,
+      incomingDrink,
     },
     whispers: {
       open: phases.secret_whisper?.status === 'open',
+      hasIncomingSanta,
+      messageToSantaCost: POINT_RULES.COST_MESSAGE_TO_SANTA,
       sent: sentWhispers,
       inbox: inboxWhispers,
+      lettersToMySanta,
+      lettersFromMyRecipient,
     },
     detective: {
       fortuneOpen: phases.fortune_match?.status === 'open',
@@ -235,6 +264,11 @@ export function buildMyEventsBundle(db, cryptoCtx, guestRow) {
       santaDislikesText,
       tagHintCost: POINT_RULES.COST_DETECTIVE_TAG,
       dislikesHintCost: POINT_RULES.COST_DETECTIVE_DISLIKES,
+      radarCost: POINT_RULES.COST_DETECTIVE_RADAR,
+      radarBatchSize: POINT_RULES.DETECTIVE_RADAR_BATCH,
+      radarUses: Number(detRow.radar_uses || 0),
+      radarMaxUses: POINT_RULES.DETECTIVE_RADAR_MAX_USES,
+      eliminatedIds: safeParseArray(detRow.eliminated_ids_json).map(Number),
       suspect1Id: detRow.suspect1_id ? Number(detRow.suspect1_id) : null,
       suspect2Id: detRow.suspect2_id ? Number(detRow.suspect2_id) : null,
       scoredXp:
@@ -378,53 +412,76 @@ export function registerGamificationRoutes({
       'Đá bình thường';
     const toppingNote = String(req.body?.toppingNote ?? '').trim().slice(0, 160);
     const cupMessage = String(req.body?.cupMessage ?? '').trim().slice(0, 200);
+    const requestVip = Boolean(req.body?.upgradeVip);
     const now = new Date().toISOString();
 
-    db.exec('BEGIN IMMEDIATE');
     try {
-      db.prepare(
-        `INSERT INTO drink_orders (
-          giver_id, recipient_id, drink_name, sugar_level, ice_level, topping_note, cup_message, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(giver_id) DO UPDATE SET
-          recipient_id = excluded.recipient_id,
-          drink_name = excluded.drink_name,
-          sugar_level = excluded.sugar_level,
-          ice_level = excluded.ice_level,
-          topping_note = excluded.topping_note,
-          cup_message = excluded.cup_message,
-          updated_at = excluded.updated_at`
-      ).run(
-        req.guest.id,
-        assignment.recipient.id,
-        drinkName,
-        sugarLevel,
-        iceLevel,
-        toppingNote,
-        cupMessage,
-        now,
-        now
-      );
-
-      awardMissionPoints(db, {
-        guestId: req.guest.id,
-        eventKey: 'drink_order',
-        xp: POINT_RULES.DRINK_ORDER.xp,
-        coins: POINT_RULES.DRINK_ORDER.coins,
-        reason: 'Hoàn thành đặt nước hợp gu cho Người nhận bí mật',
-        dedupeKey: `drink_order:${req.guest.id}`,
-      });
-      db.exec('COMMIT');
-    } catch (err) {
+      db.exec('BEGIN IMMEDIATE');
       try {
-        db.exec('ROLLBACK');
-      } catch {
-        // ignore
-      }
-      throw err;
-    }
+        const existingOrd = db
+          .prepare('SELECT is_vip FROM drink_orders WHERE giver_id = ?')
+          .get(req.guest.id);
+        const alreadyVip = Boolean(existingOrd?.is_vip);
+        const nextIsVip = alreadyVip || requestVip;
 
-    return res.json(refreshGuestPayload(req.guest.id));
+        awardMissionPoints(db, {
+          guestId: req.guest.id,
+          eventKey: 'drink_order',
+          xp: POINT_RULES.DRINK_ORDER.xp,
+          coins: POINT_RULES.DRINK_ORDER.coins,
+          reason: 'Hoàn thành đặt nước hợp gu cho Người nhận bí mật',
+          dedupeKey: `drink_order:${req.guest.id}`,
+        });
+
+        if (requestVip && !alreadyVip) {
+          spendCoins(db, {
+            guestId: req.guest.id,
+            eventKey: 'drink_vip_upgrade',
+            coinsCost: POINT_RULES.COST_VIP_DRINK_UPGRADE,
+            reason: `Nâng cấp Ly Nước VIP (Full Topping / Upsize) cho ${assignment.recipient.name}`,
+          });
+        }
+
+        db.prepare(
+          `INSERT INTO drink_orders (
+            giver_id, recipient_id, drink_name, sugar_level, ice_level, topping_note, cup_message, is_vip, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(giver_id) DO UPDATE SET
+            recipient_id = excluded.recipient_id,
+            drink_name = excluded.drink_name,
+            sugar_level = excluded.sugar_level,
+            ice_level = excluded.ice_level,
+            topping_note = excluded.topping_note,
+            cup_message = excluded.cup_message,
+            is_vip = excluded.is_vip,
+            updated_at = excluded.updated_at`
+        ).run(
+          req.guest.id,
+          assignment.recipient.id,
+          drinkName,
+          sugarLevel,
+          iceLevel,
+          toppingNote,
+          cupMessage,
+          nextIsVip ? 1 : 0,
+          now,
+          now
+        );
+
+        db.exec('COMMIT');
+      } catch (err) {
+        try {
+          db.exec('ROLLBACK');
+        } catch {
+          // ignore
+        }
+        throw err;
+      }
+
+      return res.json(refreshGuestPayload(req.guest.id));
+    } catch (err) {
+      return handleDomainError(err, res);
+    }
   });
 
   // --- Event 4: Thiệp Thông Điệp Bí Mật & Hồi Âm ---
@@ -458,7 +515,9 @@ export function registerGamificationRoutes({
     }
 
     const sentCount = db
-      .prepare('SELECT COUNT(*) AS cnt FROM secret_whispers WHERE giver_id = ?')
+      .prepare(
+        "SELECT COUNT(*) AS cnt FROM secret_whispers WHERE giver_id = ? AND direction = 'santa_to_recipient'"
+      )
       .get(req.guest.id);
     if (Number(sentCount?.cnt || 0) >= 10) {
       return res
@@ -471,8 +530,8 @@ export function registerGamificationRoutes({
     try {
       db.prepare(
         `INSERT INTO secret_whispers (
-          giver_id, recipient_id, card_theme, alias, message, reply_message, replied_at, created_at
-        ) VALUES (?, ?, ?, ?, ?, '', NULL, ?)`
+          giver_id, recipient_id, direction, card_theme, alias, message, reply_message, replied_at, created_at
+        ) VALUES (?, ?, 'santa_to_recipient', ?, ?, ?, '', NULL, ?)`
       ).run(
         req.guest.id,
         assignment.recipient.id,
@@ -525,7 +584,9 @@ export function registerGamificationRoutes({
     }
 
     const row = db
-      .prepare('SELECT * FROM secret_whispers WHERE id = ? AND recipient_id = ?')
+      .prepare(
+        "SELECT * FROM secret_whispers WHERE id = ? AND recipient_id = ? AND direction = 'santa_to_recipient'"
+      )
       .get(id, req.guest.id);
     if (!row) {
       return res
@@ -561,99 +622,61 @@ export function registerGamificationRoutes({
     return res.json(refreshGuestPayload(req.guest.id));
   });
 
-  // --- Event 5: Quẻ Bói Độ Hợp Cạ Với Santa Của Bạn ---
-  app.post('/api/events/fortune', requireGuest, (req, res) => {
-    const phases = getAllEventPhases(db);
-    if (phases.fortune_match?.status !== 'open') {
-      return res.status(403).json({
-        error: 'Event Quẻ Bói Độ Hợp Cạ hiện chưa được BTC mở.',
-      });
-    }
-    const santaRow = findIncomingSantaRow(db, cryptoCtx, req.guest.id);
-    if (!santaRow) {
-      return res.status(409).json({
-        error:
-          'Hiện bạn chưa được ghép xong với một Ông Già Noel — hãy chờ vòng ghép cặp hoàn tất nhé!',
-      });
-    }
-
-    const now = new Date().toISOString();
-    getOrCreateDetectiveRow(db, req.guest.id);
-
-    db.exec('BEGIN IMMEDIATE');
+  // --- Tiêu Xu gửi tin nhắn trực tiếp đến Santa của chính mình (-25 Xu / lượt) ---
+  app.post('/api/events/message-to-santa', requireGuest, (req, res) => {
     try {
-      db.prepare(
-        'UPDATE santa_detective SET fortune_drawn = 1, updated_at = ? WHERE recipient_id = ?'
-      ).run(now, req.guest.id);
-
-      awardMissionPoints(db, {
-        guestId: req.guest.id,
-        eventKey: 'fortune_match',
-        xp: POINT_RULES.FORTUNE_DRAW.xp,
-        coins: POINT_RULES.FORTUNE_DRAW.coins,
-        reason: 'Rút Quẻ Bói Độ Hợp Cạ với Santa bí mật',
-        dedupeKey: `fortune_draw:${req.guest.id}`,
-      });
-      db.exec('COMMIT');
-    } catch (err) {
-      try {
-        db.exec('ROLLBACK');
-      } catch {
-        // ignore
-      }
-      throw err;
-    }
-
-    return res.json(refreshGuestPayload(req.guest.id));
-  });
-
-  // --- Event 6: Soi Ngược Sở Thích & Đoán Santa ---
-  app.post('/api/events/detective/buy-tag', requireGuest, (req, res) => {
-    try {
-      const phases = getAllEventPhases(db);
-      if (phases.guess_santa?.status !== 'open') {
-        return res.status(403).json({
-          error: 'Event Soi Ngược & Đoán Santa hiện chưa mở.',
-        });
-      }
       const santaRow = findIncomingSantaRow(db, cryptoCtx, req.guest.id);
       if (!santaRow) {
         return res.status(409).json({
-          error: 'Chưa có dữ liệu Santa tặng quà cho bạn để mở Hint.',
-        });
-      }
-
-      const myProfile = formatGuestPublicProfile(req.guest);
-      const santaProfile = formatGuestPublicProfile(santaRow);
-      const mySet = new Set(myProfile.hobbiesTags);
-      const detRow = getOrCreateDetectiveRow(db, req.guest.id);
-      const unlocked = safeParseArray(detRow.unlocked_tags_json).map(String);
-      const unlockedSet = new Set(unlocked);
-
-      const remaining = santaProfile.hobbiesTags.filter(
-        (t) => !mySet.has(t) && !unlockedSet.has(t)
-      );
-      if (remaining.length === 0) {
-        return res.status(400).json({
           error:
-            'Bạn đã mở toàn bộ các Tag sở thích khác biệt của Santa rồi (không trừ thêm Xu)!',
+            'Hiện chưa có Ông Già Noel nào khóa chọn bạn — hãy đợi vòng bốc thăm diễn ra xong nhé!',
         });
       }
 
-      const pickedTag = remaining[crypto.randomInt(remaining.length)];
+      const cardTheme = VALID_CARD_THEMES.has(req.body?.cardTheme)
+        ? req.body.cardTheme
+        : 'warm_pine';
+      const message = String(req.body?.message ?? '').trim().slice(0, 400);
+      if (!message) {
+        return res.status(400).json({
+          error: 'Vui lòng nhập nội dung tin nhắn bạn muốn gửi tới Santa của mình.',
+        });
+      }
+
+      const sentCount = db
+        .prepare(
+          "SELECT COUNT(*) AS cnt FROM secret_whispers WHERE recipient_id = ? AND direction = 'recipient_to_santa'"
+        )
+        .get(req.guest.id);
+      if (Number(sentCount?.cnt || 0) >= 15) {
+        return res.status(400).json({
+          error: 'Bạn đã gửi tối đa 15 bức thư tới Santa của mình.',
+        });
+      }
+
       const now = new Date().toISOString();
-
       db.exec('BEGIN IMMEDIATE');
       try {
         spendCoins(db, {
           guestId: req.guest.id,
-          eventKey: 'detective_buy_tag',
-          coinsCost: POINT_RULES.COST_DETECTIVE_TAG,
-          reason: 'Mua 1 Hint Tag sở thích ẩn của Santa',
+          eventKey: 'message_to_santa',
+          coinsCost: POINT_RULES.COST_MESSAGE_TO_SANTA,
+          reason: 'Gửi thư nhắn trực tiếp tới Ông Già Noel của mình',
         });
+
         db.prepare(
-          'UPDATE santa_detective SET unlocked_tags_json = ?, updated_at = ? WHERE recipient_id = ?'
-        ).run(JSON.stringify([...unlocked, pickedTag]), now, req.guest.id);
+          `INSERT INTO secret_whispers (
+            giver_id, recipient_id, direction, card_theme, alias, message, reply_message, replied_at, created_at
+          ) VALUES (?, ?, 'recipient_to_santa', ?, ?, ?, '', NULL, ?)`
+        ).run(
+          Number(santaRow.id),
+          Number(req.guest.id),
+          cardTheme,
+          String(req.guest.name || 'Người nhận quà'),
+          message,
+          now
+        );
+
         db.exec('COMMIT');
       } catch (err) {
         try {
@@ -664,93 +687,51 @@ export function registerGamificationRoutes({
         throw err;
       }
 
-      return res.json(refreshGuestPayload(req.guest.id));
+      return res.status(201).json(refreshGuestPayload(req.guest.id));
     } catch (err) {
       return handleDomainError(err, res);
     }
   });
 
-  app.post('/api/events/detective/buy-dislikes', requireGuest, (req, res) => {
-    try {
-      const phases = getAllEventPhases(db);
-      if (phases.guess_santa?.status !== 'open') {
-        return res.status(403).json({
-          error: 'Event Soi Ngược & Đoán Santa hiện chưa mở.',
-        });
-      }
-      const santaRow = findIncomingSantaRow(db, cryptoCtx, req.guest.id);
-      if (!santaRow) {
-        return res.status(409).json({
-          error: 'Chưa có dữ liệu Santa tặng quà cho bạn để mở Hint.',
-        });
-      }
-      const detRow = getOrCreateDetectiveRow(db, req.guest.id);
-      if (detRow.unlocked_dislikes) {
-        return res.json(refreshGuestPayload(req.guest.id));
-      }
-
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        spendCoins(db, {
-          guestId: req.guest.id,
-          eventKey: 'detective_buy_dislikes',
-          coinsCost: POINT_RULES.COST_DETECTIVE_DISLIKES,
-          reason: 'Mua Hint xem mục "Điều không thích" của Santa',
-        });
-        db.prepare(
-          'UPDATE santa_detective SET unlocked_dislikes = 1, updated_at = ? WHERE recipient_id = ?'
-        ).run(new Date().toISOString(), req.guest.id);
-        db.exec('COMMIT');
-      } catch (err) {
-        try {
-          db.exec('ROLLBACK');
-        } catch {
-          // ignore
-        }
-        throw err;
-      }
-
-      return res.json(refreshGuestPayload(req.guest.id));
-    } catch (err) {
-      return handleDomainError(err, res);
-    }
-  });
-
-  app.post('/api/events/detective/guess', requireGuest, (req, res) => {
-    const phases = getAllEventPhases(db);
-    if (
-      phases.guess_santa?.status !== 'open' ||
-      Boolean(phases.guess_santa?.config?.scored)
-    ) {
-      return res.status(403).json({
-        error: 'Cổng nộp dự đoán Santa hiện chưa mở hoặc đã được BTC chốt điểm.',
-      });
-    }
-
-    const s1 = Number(req.body?.suspect1Id);
-    const s2 = req.body?.suspect2Id ? Number(req.body.suspect2Id) : null;
-
-    if (!Number.isInteger(s1) || s1 <= 0 || s1 === Number(req.guest.id)) {
-      return res
-        .status(400)
-        .json({ error: 'Vui lòng chọn Nghi phạm #1 hợp lệ (khác chính bạn).' });
-    }
-    if (
-      s2 !== null &&
-      (!Number.isInteger(s2) || s2 <= 0 || s2 === Number(req.guest.id) || s2 === s1)
-    ) {
+  // --- Santa trả lời ẩn danh bức thư mà Người nhận chủ động gửi cho mình (0 Xu) ---
+  app.post('/api/events/santa-letter/:id/reply', requireGuest, (req, res) => {
+    const id = Number(req.params.id);
+    const replyMessage = String(req.body?.replyMessage ?? '')
+      .trim()
+      .slice(0, 300);
+    if (!Number.isInteger(id) || !replyMessage) {
       return res.status(400).json({
-        error: 'Nghi phạm #2 (dự phòng) phải khác chính bạn và khác Nghi phạm #1.',
+        error: 'Vui lòng nhập lời nhắn phản hồi ẩn danh gửi cho người nhận của bạn.',
       });
     }
 
-    getOrCreateDetectiveRow(db, req.guest.id);
-    const now = new Date().toISOString();
+    const row = db
+      .prepare(
+        "SELECT * FROM secret_whispers WHERE id = ? AND giver_id = ? AND direction = 'recipient_to_santa'"
+      )
+      .get(id, req.guest.id);
+    if (!row) {
+      return res.status(404).json({
+        error: 'Không tìm thấy bức thư này từ người nhận của bạn.',
+      });
+    }
+
     db.prepare(
-      'UPDATE santa_detective SET suspect1_id = ?, suspect2_id = ?, guessed_at = ?, updated_at = ? WHERE recipient_id = ?'
-    ).run(s1, s2, now, now, req.guest.id);
+      'UPDATE secret_whispers SET reply_message = ?, replied_at = ? WHERE id = ?'
+    ).run(replyMessage, new Date().toISOString(), id);
 
     return res.json(refreshGuestPayload(req.guest.id));
+  });
+
+  registerDetectiveAndFortuneRoutes({
+    app,
+    db,
+    cryptoCtx,
+    requireGuest,
+    findIncomingSantaRow,
+    getOrCreateDetectiveRow,
+    refreshGuestPayload,
+    handleDomainError,
   });
 
   registerAdminEventsRoutes({

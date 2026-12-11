@@ -119,6 +119,7 @@ export function EventRulesPage({
       bullets: [
         'Dựa trên hồ sơ sở thích và mục không thích của người nhận mà bạn đã khóa, hãy bí mật chọn hộ người ấy 1 ly nước hợp gu nhất trong Menu của BTC.',
         'Tùy chỉnh mức đường, mức đá, topping và gửi kèm 1 lời nhắn ẩn danh dán trên thân ly.',
+        'Đặc quyền tiêu Xu: Santa có thể chi thêm -50 Xu để tích chọn "Nâng cấp Ly Nước VIP (Upsize / Full Topping)" cho người nhận (hiển thị nhãn VIP trên đơn của BTC và báo tin vui ẩn danh tới người nhận).',
         'Hoàn thành đơn đặt nước nhận ngay +100 Điểm & +100 Xu (file tổng hợp đặt nước của BTC ẩn tuyệt đối tên Santa đặt để giữ bí mật).',
       ],
     });
@@ -134,6 +135,7 @@ export function EventRulesPage({
       bullets: [
         'Santa chọn màu thiệp và gửi mật thư chúc Giáng Sinh hoặc gợi ý vui vào hộp thư riêng của người nhận (lần đầu nhận +80 Điểm & +80 Xu).',
         'Người nhận đọc thiệp trong Hộp thư mật và gửi lời hồi âm ẩn danh tới Ông Già Noel của mình (lần đầu nhận +40 Điểm & +40 Xu).',
+        'Đặc quyền tiêu Xu hai chiều: Bất cứ khi nào đã có Santa nhận tặng, bạn có thể chi -25 Xu bấm "Nhắn cho Santa của tôi" để chủ động gửi thư trực tiếp vào hộp thư của Santa (Santa có thể phản hồi ẩn danh lại cho bạn!).',
       ],
     });
   }
@@ -163,7 +165,7 @@ export function EventRulesPage({
       icon: <Eye size={20} style={{ color: 'var(--burgundy)' }} />,
       bullets: [
         'Dựa trên manh mối từ ly nước, thiệp mật thư và sở thích của Santa tặng quà cho bạn, hãy đối chiếu với Sổ tay sở thích đồng nghiệp để tìm ra Ông Già Noel của mình.',
-        'Có thể dùng Xu mua thêm gợi ý phá án: Mở thêm 1 Tag sở thích ẩn của Santa (-45 Xu) hoặc mở mục "Điều Santa không thích" (-60 Xu).',
+        'Các công cụ phá án bằng Xu: Mở thêm 1 Tag sở thích ẩn của Santa (-45 Xu) · Mở mục "Điều Santa không thích" (-60 Xu) · Quét Radar Loại Trừ Nhiễu (-60 Xu / lượt, tối đa 3 lượt — mỗi lượt gạch tên 5 người chắc chắn KHÔNG PHẢI Santa của bạn).',
         'Mỗi người được chốt tối đa 2 Nghi phạm trước khi BTC khóa sổ chấm điểm: Đoán trúng ở Nghi phạm #1 nhận +250 Điểm Xếp Hạng; trúng ở Nghi phạm #2 nhận +120 Điểm Xếp Hạng.',
         'Tinh thần vui là chính: Chỉ thưởng điểm cho thám tử đoán trúng — Santa bị lộ danh tính hoàn toàn KHÔNG bị trừ điểm!',
       ],
@@ -317,8 +319,8 @@ export function EventRulesPage({
               <span>Ví Xu Noel (Dùng mua Hint &amp; Tính năng)</span>
             </div>
             <p className="field-hint" style={{ lineHeight: 1.6 }}>
-              Mỗi nhiệm vụ hoàn thành đều thưởng thêm Xu vào ví riêng. Bạn có thể dùng Xu để lọc sở thích, quay lại Vòng Quay, mua Chỉ Định, mua Hint hoặc{' '}
-              <strong>Tặng Xu Chỉ Định cho đồng nghiệp</strong> (hiện tên hoặc ẩn danh) mà không làm thay đổi Điểm Xếp Hạng của cả hai bên.
+              Mỗi nhiệm vụ hoàn thành đều thưởng thêm Xu vào ví riêng. Bạn có thể dùng Xu để lọc sở thích, quay lại Vòng Quay, mua Chỉ Định, nâng cấp Ly Nước VIP, gửi thư trực tiếp tới Santa của mình, quét Radar phá án hoặc{' '}
+              <strong>Tặng Xu Chỉ Định cho đồng nghiệp</strong> mà không bao giờ làm giảm Điểm Xếp Hạng.
             </p>
           </div>
 

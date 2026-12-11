@@ -358,15 +358,18 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + 
       iceLevel: 'Ít đá',
       toppingNote: 'Thêm trân châu trắng',
       cupMessage: 'Giáng sinh vui vẻ nhé!',
+      upgradeVip: true,
     }
   );
   assert.equal(drinkRes.status, 200);
-  assert.equal(drinkRes.data.wallet.xpTotal, 350); // +100 XP
+  assert.equal(drinkRes.data.wallet.xpTotal, 350); // +100 XP (VIP upgrade costs 50 Xu, 0 XP lost!)
+  assert.equal(drinkRes.data.events.drinkOrder.myOrder.isVip, true);
 
   const csvDrinks = await admin.request('GET', '/api/admin/export/drinks.csv', undefined, true);
   assert.equal(csvDrinks.status, 200);
   assert.equal(csvDrinks.hasUtf8Bom, true);
   assert.ok(csvDrinks.text.includes('Matcha Latte'));
+  assert.ok(csvDrinks.text.includes('VIP - Upsize / Full Topping'));
   assert.equal(csvDrinks.text.includes('Người đặt'), false);
 
   // --- EVENT 4, 5, 6: Whisper, Fortune & Guess Santa ---
@@ -409,6 +412,7 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + 
   }
 
   const recMe1 = await recClient.request('GET', '/api/me');
+  assert.equal(recMe1.data.events.drinkOrder.incomingDrink.isVip, true);
   assert.equal(recMe1.data.events.whispers.inbox.length, 1);
   const whisperId = recMe1.data.events.whispers.inbox[0].id;
 
@@ -420,7 +424,27 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + 
   );
   assert.equal(repRes.status, 200);
 
-  // Recipient draws Fortune (+50 XP) & buys 1 Santa tag hint (-45 Xu) + dislikes hint (-60 Xu)
+  // Recipient proactively spends 25 Xu to send a direct message TO their unknown Santa, and Santa replies anonymously!
+  const coinsBeforeLetter = repRes.data.wallet.coinsBalance;
+  const letterRes = await recClient.request('POST', '/api/events/message-to-santa', {
+    cardTheme: 'golden_star',
+    message: 'Ông Già Noel ơi nhớ giữ ấm nhé, bật mí 1 chút về bạn đi!',
+  });
+  assert.equal(letterRes.status, 201);
+  assert.equal(letterRes.data.wallet.coinsBalance, coinsBeforeLetter - 25);
+  assert.equal(letterRes.data.events.whispers.lettersToMySanta.length, 1);
+  const letterId = letterRes.data.events.whispers.lettersToMySanta[0].id;
+
+  const santaInboxCheck = await clients[1].client.request('GET', '/api/me');
+  assert.equal(santaInboxCheck.data.events.whispers.lettersFromMyRecipient.length, 1);
+  const santaReplyRes = await clients[1].client.request(
+    'POST',
+    `/api/events/santa-letter/${letterId}/reply`,
+    { replyMessage: 'Gợi ý nhỏ: Santa ngồi rất gần máy pha cà phê!' }
+  );
+  assert.equal(santaReplyRes.status, 200);
+
+  // Recipient draws Fortune (+50 XP) & buys 1 Santa tag hint (-45 Xu) + dislikes hint (-60 Xu) + Radar (-60 Xu)
   const fortRes = await recClient.request('POST', '/api/events/fortune');
   assert.equal(fortRes.status, 200);
   assert.ok(fortRes.data.events.detective.fortune);
@@ -434,6 +458,16 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + 
   );
   assert.equal(buyDis.status, 200);
   assert.equal(buyDis.data.events.detective.santaDislikesText, 'Kiêng món 1');
+
+  const radarRes = await recClient.request('POST', '/api/events/detective/radar');
+  assert.equal(radarRes.status, 200);
+  assert.equal(radarRes.data.radarEliminatedCount, 5);
+  assert.equal(radarRes.data.events.detective.radarUses, 1);
+  assert.equal(radarRes.data.events.detective.eliminatedIds.length, 5);
+  assert.equal(
+    radarRes.data.events.detective.eliminatedIds.includes(clients[1].guest.id),
+    false // Real Santa MUST NEVER be eliminated by Radar!
+  );
 
   // Recipient correctly locks Suspect #1 = Client 1!
   const xpBeforeScore = buyDis.data.wallet.xpTotal;

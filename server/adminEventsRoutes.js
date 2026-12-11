@@ -180,6 +180,7 @@ export function registerAdminEventsRoutes({
       'STT',
       'Người nhận nước',
       'Trạng thái đơn',
+      'Hạng ly (Tiêu chuẩn / VIP)',
       'Món nước được đặt',
       'Mức đường',
       'Mức đá',
@@ -197,6 +198,9 @@ export function registerAdminEventsRoutes({
             idx + 1,
             displayName,
             'Đã có Santa đặt',
+            ord.is_vip
+              ? 'VIP - Upsize / Full Topping (Santa nâng cấp 50 Xu)'
+              : 'Tiêu chuẩn',
             ord.drink_name,
             ord.sugar_level,
             ord.ice_level,
@@ -212,6 +216,7 @@ export function registerAdminEventsRoutes({
             idx + 1,
             displayName,
             'Chưa có đơn (BTC chọn món mặc định bù)',
+            '',
             '',
             '',
             '',

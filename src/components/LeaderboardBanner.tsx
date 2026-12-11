@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { Lock, Send, Sparkles } from 'lucide-react';
+import { Lock, MessageCircleHeart, Send, Sparkles } from 'lucide-react';
 import type {
   AnonymousLeaderboardTop10,
   GuestPublicSummary,
   MePayload,
   WalletSummary,
+  WhisperCardItem,
 } from '../types';
 import { GiftCoinsModal } from './GiftCoinsModal';
+import { MessageToSantaModal } from './MessageToSantaModal';
 
 /**
  * Thuộc tính cho Bảng Top 10 Ẩn Danh và Ví Điểm/Xu Cá Nhân.
@@ -16,6 +18,9 @@ export interface LeaderboardBannerProps {
   wallet?: WalletSummary | null;
   myGuestId?: number | null;
   mySantaRecipientId?: number | null;
+  hasIncomingSanta?: boolean;
+  messageToSantaCost?: number;
+  lettersToMySanta?: WhisperCardItem[];
   guests?: GuestPublicSummary[];
   onMeUpdated?: (payload: MePayload) => Promise<void>;
 }
@@ -73,11 +78,15 @@ export function LeaderboardBanner({
   wallet,
   myGuestId,
   mySantaRecipientId = null,
+  hasIncomingSanta = false,
+  messageToSantaCost = 25,
+  lettersToMySanta = [],
   guests = [],
   onMeUpdated,
 }: LeaderboardBannerProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [giftModalOpen, setGiftModalOpen] = useState(false);
+  const [santaLetterModalOpen, setSantaLetterModalOpen] = useState(false);
   const [giftSuccessBanner, setGiftSuccessBanner] = useState<string | null>(
     null
   );
@@ -165,6 +174,27 @@ export function LeaderboardBanner({
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              {myGuestId && onMeUpdated && hasIncomingSanta && (
+                <button
+                  type="button"
+                  id="open-message-to-santa-wallet-btn"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    setGiftSuccessBanner(null);
+                    setSantaLetterModalOpen(true);
+                  }}
+                >
+                  <MessageCircleHeart size={14} />
+                  <span>
+                    Nhắn cho Santa của tôi (-{messageToSantaCost} Xu
+                    {lettersToMySanta.length > 0
+                      ? ` · ${lettersToMySanta.length}`
+                      : ''}
+                    )
+                  </span>
+                </button>
+              )}
+
               {myGuestId && onMeUpdated && (
                 <button
                   type="button"
@@ -247,19 +277,31 @@ export function LeaderboardBanner({
       )}
 
       {wallet && myGuestId && onMeUpdated && (
-        <GiftCoinsModal
-          open={giftModalOpen}
-          myGuestId={myGuestId}
-          myCoinsBalance={wallet.coinsBalance}
-          mySantaRecipientId={mySantaRecipientId}
-          guests={guests}
-          onClose={() => setGiftModalOpen(false)}
-          onGifted={async (payload, summaryText) => {
-            await onMeUpdated(payload);
-            setGiftSuccessBanner(summaryText);
-            setShowHistory(true);
-          }}
-        />
+        <>
+          <GiftCoinsModal
+            open={giftModalOpen}
+            myGuestId={myGuestId}
+            myCoinsBalance={wallet.coinsBalance}
+            mySantaRecipientId={mySantaRecipientId}
+            guests={guests}
+            onClose={() => setGiftModalOpen(false)}
+            onGifted={async (payload, summaryText) => {
+              await onMeUpdated(payload);
+              setGiftSuccessBanner(summaryText);
+              setShowHistory(true);
+            }}
+          />
+
+          <MessageToSantaModal
+            open={santaLetterModalOpen}
+            hasIncomingSanta={hasIncomingSanta}
+            costCoins={messageToSantaCost}
+            coinsBalance={wallet.coinsBalance}
+            lettersToMySanta={lettersToMySanta}
+            onClose={() => setSantaLetterModalOpen(false)}
+            onSent={onMeUpdated}
+          />
+        </>
       )}
 
       {/* Bảng Top 10 Công Khai: Ẩn Tên & Ẩn Số Xu */}

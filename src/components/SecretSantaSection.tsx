@@ -116,6 +116,9 @@ export function SecretSantaSection({
           wallet={me?.wallet || null}
           myGuestId={me?.guest.id || null}
           mySantaRecipientId={me?.assignment?.recipient.id || null}
+          hasIncomingSanta={Boolean(me?.events.whispers.hasIncomingSanta)}
+          messageToSantaCost={me?.events.whispers.messageToSantaCost ?? 25}
+          lettersToMySanta={me?.events.whispers.lettersToMySanta || []}
           guests={guests}
           onMeUpdated={me ? handleMeUpdated : undefined}
         />

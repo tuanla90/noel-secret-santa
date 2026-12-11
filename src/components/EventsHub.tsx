@@ -1,5 +1,13 @@
 import { useMemo, useState } from 'react';
-import { BookOpen, Gift, Lock, MessageCircleHeart, Send } from 'lucide-react';
+import {
+  BookOpen,
+  Coins,
+  Gift,
+  Lock,
+  MessageCircleHeart,
+  Send,
+  Sparkles,
+} from 'lucide-react';
 import { api, ApiError } from '../api';
 import type {
   MePayload,
@@ -10,6 +18,7 @@ import type {
   WhisperCardTheme,
 } from '../types';
 import { DetectiveAndFortunePanel } from './DetectiveAndFortunePanel';
+import { MessageToSantaModal } from './MessageToSantaModal';
 
 /**
  * Thuộc tính Trung Tâm Chuỗi Sự Kiện (chỉ hiển thị những sự kiện đã mở theo hiệu lệnh của BTC).
@@ -51,7 +60,8 @@ const CARD_THEME_STYLES: Record<
 type SubTabKey = 'drink' | 'whisper' | 'fortune' | 'detective';
 
 /**
- * Trung tâm các sự kiện tương tác đang mở: sự kiện nào BTC chưa mở sẽ không hiển thị để giữ bí mật.
+ * Trung tâm các sự kiện tương tác đang mở: Đặt Nước (+Nâng cấp Ly VIP), Thiệp Thông Điệp 2 chiều (+Nhắn cho Santa),
+ * Quẻ Bói Hợp Cạ và Phòng Thám Tử Đoán Santa (+Radar Loại Trừ Nhiễu).
  */
 export function EventsHub({
   events,
@@ -64,6 +74,7 @@ export function EventsHub({
 }: EventsHubProps) {
   const [subTab, setSubTab] = useState<SubTabKey>('drink');
   const [busy, setBusy] = useState(false);
+  const [santaLetterModalOpen, setSantaLetterModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -81,30 +92,42 @@ export function EventsHub({
   );
   const [toppingNote, setToppingNote] = useState(existingDrink?.toppingNote || '');
   const [cupMessage, setCupMessage] = useState(existingDrink?.cupMessage || '');
+  const [upgradeVip, setUpgradeVip] = useState<boolean>(
+    Boolean(existingDrink?.isVip)
+  );
 
   const [cardTheme, setCardTheme] = useState<WhisperCardTheme>('warm_pine');
   const [whisperAlias, setWhisperAlias] = useState('Ông Già Noel Bí Mật');
   const [whisperText, setWhisperText] = useState('');
   const [shareToWall, setShareToWall] = useState(true);
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
+  const [santaReplyDrafts, setSantaReplyDrafts] = useState<
+    Record<number, string>
+  >({});
 
-  // Chỉ hiển thị các sự kiện đã mở (hoặc người chơi đã từng tham gia / đã có kết quả)
   const visibleTabs = useMemo(() => {
     const list: Array<{ key: SubTabKey; label: string }> = [];
-    if (events.drinkOrder.open || Boolean(events.drinkOrder.myOrder)) {
+    if (
+      events.drinkOrder.open ||
+      Boolean(events.drinkOrder.myOrder) ||
+      events.drinkOrder.incomingDrink.isVip
+    ) {
       list.push({
         key: 'drink',
         label: 'Đặt Nước Hợp Gu',
       });
     }
+    const inboxTotal =
+      events.whispers.inbox.length + events.whispers.lettersFromMyRecipient.length;
     if (
       events.whispers.open ||
-      events.whispers.inbox.length > 0 ||
-      events.whispers.sent.length > 0
+      inboxTotal > 0 ||
+      events.whispers.sent.length > 0 ||
+      events.whispers.lettersToMySanta.length > 0
     ) {
       list.push({
         key: 'whisper',
-        label: `Thiệp Thông Điệp & Hộp Thư (${events.whispers.inbox.length})`,
+        label: `Thiệp Thông Điệp & Hộp Thư (${inboxTotal})`,
       });
     }
     if (events.detective.fortuneOpen || events.detective.fortuneDrawn) {
@@ -116,7 +139,9 @@ export function EventsHub({
     if (events.detective.guessOpen || events.detective.scored) {
       list.push({
         key: 'detective',
-        label: events.detective.scored ? 'Đoán Santa (Đã chấm)' : 'Phòng Thám Tử Đoán Santa',
+        label: events.detective.scored
+          ? 'Đoán Santa (Đã chấm)'
+          : 'Phòng Thám Tử Đoán Santa',
       });
     }
     return list;
@@ -134,6 +159,8 @@ export function EventsHub({
     if (!drinkName || busy) return;
     setBusy(true);
     setFeedback(null);
+    const wasAlreadyVip = Boolean(existingDrink?.isVip);
+    const willUpgradeNow = upgradeVip && !wasAlreadyVip;
     try {
       const res = await api.submitDrinkOrder({
         drinkName,
@@ -141,11 +168,14 @@ export function EventsHub({
         iceLevel,
         toppingNote,
         cupMessage,
+        upgradeVip,
       });
       await onMeUpdated(res);
       setFeedback({
         type: 'success',
-        text: 'Đã chốt đơn nước hợp gu cho Người nhận bí mật (+100 Điểm & +100 Xu cho lần đầu)!',
+        text: willUpgradeNow
+          ? `Đã chốt đơn nước & nâng cấp Ly Nước VIP (-${events.drinkOrder.vipUpgradeCost} Xu) cho Người nhận bí mật!`
+          : 'Đã chốt đơn nước hợp gu cho Người nhận bí mật (+100 Điểm & +100 Xu cho lần đầu)!',
       });
     } catch (err) {
       setFeedback({
@@ -209,6 +239,29 @@ export function EventsHub({
     }
   };
 
+  const handleReplyRecipientLetter = async (id: number) => {
+    const msg = (santaReplyDrafts[id] || '').trim();
+    if (!msg || busy) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await api.replyRecipientLetterAsSanta(id, msg);
+      await onMeUpdated(res);
+      setSantaReplyDrafts((prev) => ({ ...prev, [id]: '' }));
+      setFeedback({
+        type: 'success',
+        text: 'Đã gửi phản hồi ẩn danh cho Người nhận quà của bạn!',
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Không thể gửi phản hồi.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div id="events-hub">
       <div
@@ -234,6 +287,20 @@ export function EventsHub({
             </span>
           </button>
         ))}
+
+        {events.whispers.hasIncomingSanta && (
+          <button
+            type="button"
+            id="events-hub-message-santa-btn"
+            className="btn btn-outline btn-sm"
+            onClick={() => setSantaLetterModalOpen(true)}
+          >
+            <MessageCircleHeart size={14} />
+            <span>
+              Nhắn thư cho Santa của tôi (-{events.whispers.messageToSantaCost} Xu)
+            </span>
+          </button>
+        )}
 
         {onGoToCabinetTab && (
           <button
@@ -284,9 +351,35 @@ export function EventsHub({
         </div>
       )}
 
-      {/* --- EVENT ĐẶT NƯỚC HỢP GU --- */}
+      {/* --- EVENT ĐẶT NƯỚC HỢP GU (+ NÂNG CẤP LY NƯỚC VIP) --- */}
       {activeSubTab === 'drink' && (
         <div className="guest-selector-card">
+          {events.drinkOrder.incomingDrink.isVip && (
+            <div
+              id="incoming-vip-drink-banner"
+              style={{
+                padding: '12px 16px',
+                borderRadius: '12px',
+                background: 'linear-gradient(135deg, #fffdf0 0%, #fdedc6 100%)',
+                border: '1.5px solid rgba(217, 155, 0, 0.5)',
+                marginBottom: '16px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+              }}
+            >
+              <Sparkles size={18} style={{ color: '#B57B00', flexShrink: 0 }} />
+              <span style={{ fontSize: '0.92rem', fontWeight: 700 }}>
+                Tin vui từ Bắc Cực: Ông Già Noel của bạn vừa chi{' '}
+                {events.drinkOrder.vipUpgradeCost} Xu cá nhân để nâng cấp{' '}
+                <strong style={{ color: 'var(--burgundy)' }}>
+                  Ly Nước VIP (Full Topping / Upsize)
+                </strong>{' '}
+                dành tặng riêng bạn!
+              </span>
+            </div>
+          )}
+
           <h3 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '6px' }}>
             Event Đặt Nước Hợp Gu (+100 Điểm &amp; +100 Xu)
           </h3>
@@ -341,7 +434,7 @@ export function EventsHub({
                   <span>
                     Cổng đặt nước hiện đã khép lại.{' '}
                     {existingDrink
-                      ? `Đơn bạn đã lưu: ${existingDrink.drinkName} (${existingDrink.sugarLevel}, ${existingDrink.iceLevel}).`
+                      ? `Đơn bạn đã lưu: ${existingDrink.drinkName} (${existingDrink.sugarLevel}, ${existingDrink.iceLevel}${existingDrink.isVip ? ' · Ly VIP' : ''}).`
                       : ''}
                   </span>
                 </div>
@@ -434,6 +527,61 @@ export function EventsHub({
                     />
                   </div>
 
+                  {/* Khối Nâng cấp Ly Nước VIP bằng Xu */}
+                  <div
+                    style={{
+                      padding: '13px 15px',
+                      borderRadius: '12px',
+                      background:
+                        existingDrink?.isVip || upgradeVip
+                          ? 'linear-gradient(135deg, #fffdf0 0%, #fdf2d4 100%)'
+                          : '#faf7f2',
+                      border:
+                        existingDrink?.isVip || upgradeVip
+                          ? '1.5px solid rgba(217, 155, 0, 0.55)'
+                          : '1px solid rgba(120, 80, 40, 0.2)',
+                    }}
+                  >
+                    {existingDrink?.isVip ? (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          fontWeight: 800,
+                          color: '#9A6500',
+                        }}
+                      >
+                        <Sparkles size={16} />
+                        <span>
+                          Đã mở khóa Ly Nước VIP (Full Topping / Upsize) cho người nhận của bạn!
+                        </span>
+                      </div>
+                    ) : (
+                      <label className="checkbox-inline" style={{ alignItems: 'flex-start' }}>
+                        <input
+                          id="drink-vip-upgrade-checkbox"
+                          type="checkbox"
+                          checked={upgradeVip}
+                          onChange={(e) => setUpgradeVip(e.target.checked)}
+                          style={{ marginTop: '3px' }}
+                        />
+                        <span>
+                          <strong>
+                            Nâng cấp lên Ly Nước VIP — Upsize / Full Topping (-
+                            {events.drinkOrder.vipUpgradeCost} Xu)
+                          </strong>
+                          <span
+                            className="field-hint"
+                            style={{ display: 'block', marginTop: '2px' }}
+                          >
+                            Đánh dấu hạng VIP trên đơn đặt hàng của BTC và báo tin vui ẩn danh cho người nhận (Số dư hiện có: {wallet.coinsBalance} Xu, lần đầu đặt nước được cộng +100 Xu trước khi trừ!).
+                          </span>
+                        </span>
+                      </label>
+                    )}
+                  </div>
+
                   <button
                     type="submit"
                     id="submit-drink-order-btn"
@@ -443,8 +591,12 @@ export function EventsHub({
                     <Gift size={16} />
                     <span>
                       {existingDrink
-                        ? 'Cập nhật đơn nước đã đặt'
-                        : 'Chốt Đặt Nước (+100 Điểm & +100 Xu)'}
+                        ? upgradeVip && !existingDrink.isVip
+                          ? `Cập nhật & Nâng cấp Ly VIP (-${events.drinkOrder.vipUpgradeCost} Xu)`
+                          : 'Cập nhật đơn nước đã đặt'
+                        : upgradeVip
+                          ? `Chốt Đặt Nước & Nâng Cấp VIP (-${events.drinkOrder.vipUpgradeCost} Xu)`
+                          : 'Chốt Đặt Nước (+100 Điểm & +100 Xu)'}
                     </span>
                   </button>
                 </form>
@@ -454,204 +606,301 @@ export function EventsHub({
         </div>
       )}
 
-      {/* --- THIỆP THÔNG ĐIỆP & HỘP THƯ MẬT --- */}
+      {/* --- THIỆP THÔNG ĐIỆP 2 CHIỀU & HỘP THƯ MẬT --- */}
       {activeSubTab === 'whisper' && (
-        <div className="form-row-2">
-          <div className="guest-selector-card" style={{ marginBottom: 0 }}>
-            <h3 style={{ fontSize: '1.18rem', fontWeight: 800, marginBottom: '6px' }}>
-              Gửi Thiệp Cho Người Nhận (+80 Điểm &amp; +80 Xu)
-            </h3>
-            {!assignment ? (
-              <p className="field-hint">
-                Cần có Người nhận Secret Santa trước khi gửi thiệp mật thư.
-              </p>
-            ) : !events.whispers.open ? (
-              <div className="alert alert-warn">
-                <Lock size={16} />
-                <span>Cổng gửi Thiệp Thông Điệp hiện đã khép lại.</span>
-              </div>
-            ) : (
-              <form onSubmit={handleSendWhisper} className="form-stack">
-                <div className="field">
-                  <span className="field-label">Chọn mẫu thiệp</span>
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    {(Object.keys(CARD_THEME_STYLES) as WhisperCardTheme[]).map((th) => (
-                      <button
-                        key={th}
-                        type="button"
-                        className={`tag-toggle ${cardTheme === th ? 'selected' : ''}`}
-                        onClick={() => setCardTheme(th)}
+        <div className="form-stack" style={{ gap: '18px' }}>
+          <div className="form-row-2">
+            <div className="guest-selector-card" style={{ marginBottom: 0 }}>
+              <h3 style={{ fontSize: '1.18rem', fontWeight: 800, marginBottom: '6px' }}>
+                Gửi Thiệp Cho Người Nhận (+80 Điểm &amp; +80 Xu)
+              </h3>
+              {!assignment ? (
+                <p className="field-hint">
+                  Cần có Người nhận Secret Santa trước khi gửi thiệp mật thư.
+                </p>
+              ) : !events.whispers.open ? (
+                <div className="alert alert-warn">
+                  <Lock size={16} />
+                  <span>Cổng gửi Thiệp Thông Điệp hiện đang khép lại.</span>
+                </div>
+              ) : (
+                <form onSubmit={handleSendWhisper} className="form-stack">
+                  <div className="field">
+                    <span className="field-label">Chọn mẫu thiệp</span>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {(Object.keys(CARD_THEME_STYLES) as WhisperCardTheme[]).map((th) => (
+                        <button
+                          key={th}
+                          type="button"
+                          className={`tag-toggle ${cardTheme === th ? 'selected' : ''}`}
+                          onClick={() => setCardTheme(th)}
+                        >
+                          {CARD_THEME_STYLES[th].label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="field">
+                    <label className="field-label" htmlFor="whisper-alias">
+                      Bút danh ký tên ẩn danh
+                    </label>
+                    <input
+                      id="whisper-alias"
+                      type="text"
+                      className="input"
+                      value={whisperAlias}
+                      onChange={(e) => setWhisperAlias(e.target.value)}
+                      maxLength={50}
+                    />
+                  </div>
+
+                  <div className="field">
+                    <label className="field-label" htmlFor="whisper-message">
+                      Nội dung thiệp gửi tới {assignment.recipient.name} *
+                    </label>
+                    <textarea
+                      id="whisper-message"
+                      className="textarea"
+                      placeholder="Viết lời chúc ấm áp hoặc để lại 1 câu đố nhỏ về bạn..."
+                      value={whisperText}
+                      onChange={(e) => setWhisperText(e.target.value)}
+                      maxLength={400}
+                    />
+                  </div>
+
+                  <label className="checkbox-inline">
+                    <input
+                      type="checkbox"
+                      checked={shareToWall}
+                      onChange={(e) => setShareToWall(e.target.checked)}
+                    />
+                    <span>Đăng đồng thời lời nhắn này lên Tường Bí Mật Chung ở cuối trang</span>
+                  </label>
+
+                  <button
+                    type="submit"
+                    id="send-whisper-btn"
+                    className="btn btn-primary"
+                    disabled={busy || !whisperText.trim()}
+                  >
+                    <Send size={15} />
+                    <span>Gửi Thiệp Bí Mật</span>
+                  </button>
+                </form>
+              )}
+
+              {events.whispers.sent.length > 0 && (
+                <div style={{ marginTop: '16px' }}>
+                  <strong style={{ fontSize: '0.9rem' }}>
+                    Thiệp bạn đã gửi cho người nhận ({events.whispers.sent.length}):
+                  </strong>
+                  <div style={{ display: 'grid', gap: '8px', marginTop: '8px' }}>
+                    {events.whispers.sent.map((w) => (
+                      <div
+                        key={w.id}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          background: CARD_THEME_STYLES[w.cardTheme]?.bg || '#fff',
+                          border: `1px solid ${CARD_THEME_STYLES[w.cardTheme]?.border || '#ddd'}`,
+                          fontSize: '0.88rem',
+                        }}
                       >
-                        {CARD_THEME_STYLES[th].label}
-                      </button>
+                        <div>{w.message}</div>
+                        {w.replyMessage && (
+                          <div
+                            style={{
+                              marginTop: '6px',
+                              paddingTop: '6px',
+                              borderTop: '1px dashed rgba(0,0,0,0.12)',
+                              color: 'var(--forest)',
+                              fontWeight: 600,
+                            }}
+                          >
+                            Người nhận hồi âm: &ldquo;{w.replyMessage}&rdquo;
+                          </div>
+                        )}
+                      </div>
                     ))}
                   </div>
                 </div>
+              )}
+            </div>
 
-                <div className="field">
-                  <label className="field-label" htmlFor="whisper-alias">
-                    Bút danh ký tên ẩn danh
-                  </label>
-                  <input
-                    id="whisper-alias"
-                    type="text"
-                    className="input"
-                    value={whisperAlias}
-                    onChange={(e) => setWhisperAlias(e.target.value)}
-                    maxLength={50}
-                  />
-                </div>
+            <div className="guest-selector-card" style={{ marginBottom: 0 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  marginBottom: '8px',
+                }}
+              >
+                <h3 style={{ fontSize: '1.18rem', fontWeight: 800 }}>
+                  Hộp Thư Với Santa Của Tôi
+                </h3>
+                {events.whispers.hasIncomingSanta && (
+                  <button
+                    type="button"
+                    id="open-message-to-santa-card-btn"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setSantaLetterModalOpen(true)}
+                  >
+                    <Coins size={14} />
+                    <span>
+                      Chủ động nhắn cho Santa (-{events.whispers.messageToSantaCost} Xu)
+                    </span>
+                  </button>
+                )}
+              </div>
 
-                <div className="field">
-                  <label className="field-label" htmlFor="whisper-message">
-                    Nội dung thiệp gửi tới {assignment.recipient.name} *
-                  </label>
-                  <textarea
-                    id="whisper-message"
-                    className="textarea"
-                    placeholder="Viết lời chúc ấm áp hoặc để lại 1 câu đố nhỏ về bạn..."
-                    value={whisperText}
-                    onChange={(e) => setWhisperText(e.target.value)}
-                    maxLength={400}
-                  />
-                </div>
-
-                <label className="checkbox-inline">
-                  <input
-                    type="checkbox"
-                    checked={shareToWall}
-                    onChange={(e) => setShareToWall(e.target.checked)}
-                  />
-                  <span>Đăng đồng thời lời nhắn này lên Tường Bí Mật Chung ở cuối trang</span>
-                </label>
-
-                <button
-                  type="submit"
-                  id="send-whisper-btn"
-                  className="btn btn-primary"
-                  disabled={busy || !whisperText.trim()}
-                >
-                  <Send size={15} />
-                  <span>Gửi Thiệp Bí Mật</span>
-                </button>
-              </form>
-            )}
-
-            {events.whispers.sent.length > 0 && (
-              <div style={{ marginTop: '16px' }}>
-                <strong style={{ fontSize: '0.9rem' }}>
-                  Thiệp bạn đã gửi ({events.whispers.sent.length}):
-                </strong>
-                <div style={{ display: 'grid', gap: '8px', marginTop: '8px' }}>
-                  {events.whispers.sent.map((w) => (
+              {events.whispers.inbox.length === 0 ? (
+                <p className="field-hint">
+                  Chưa có thiệp nào từ Ông Già Noel của bạn. Bạn cũng có thể bấm nút{' '}
+                  <strong>Chủ động nhắn cho Santa</strong> ở trên để gửi thư trước!
+                </p>
+              ) : (
+                <div style={{ display: 'grid', gap: '12px' }}>
+                  {events.whispers.inbox.map((w) => (
                     <div
                       key={w.id}
                       style={{
-                        padding: '10px 12px',
-                        borderRadius: '10px',
+                        padding: '14px',
+                        borderRadius: '12px',
                         background: CARD_THEME_STYLES[w.cardTheme]?.bg || '#fff',
-                        border: `1px solid ${CARD_THEME_STYLES[w.cardTheme]?.border || '#ddd'}`,
-                        fontSize: '0.88rem',
+                        border: `1.5px solid ${CARD_THEME_STYLES[w.cardTheme]?.border || '#ddd'}`,
                       }}
                     >
-                      <div>{w.message}</div>
-                      {w.replyMessage && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          fontWeight: 700,
+                          color: 'var(--burgundy)',
+                          marginBottom: '6px',
+                        }}
+                      >
+                        <MessageCircleHeart size={16} />
+                        <span>Từ: {w.alias}</span>
+                      </div>
+                      <p style={{ fontSize: '0.93rem', marginBottom: '10px' }}>
+                        {w.message}
+                      </p>
+
+                      {w.replyMessage ? (
                         <div
                           style={{
-                            marginTop: '6px',
-                            paddingTop: '6px',
-                            borderTop: '1px dashed rgba(0,0,0,0.12)',
+                            fontSize: '0.85rem',
                             color: 'var(--forest)',
                             fontWeight: 600,
                           }}
                         >
-                          Người nhận hồi âm: &ldquo;{w.replyMessage}&rdquo;
+                          Bạn đã hồi âm: &ldquo;{w.replyMessage}&rdquo;
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <input
+                            type="text"
+                            className="input"
+                            placeholder="Nhắn hồi âm ẩn danh (+40 Điểm/Xu lần đầu)..."
+                            value={replyDrafts[w.id] || ''}
+                            onChange={(e) =>
+                              setReplyDrafts((prev) => ({
+                                ...prev,
+                                [w.id]: e.target.value,
+                              }))
+                            }
+                            maxLength={300}
+                          />
+                          <button
+                            type="button"
+                            className="btn btn-forest btn-sm"
+                            disabled={busy || !(replyDrafts[w.id] || '').trim()}
+                            onClick={() => handleReplyWhisper(w.id)}
+                          >
+                            Hồi âm
+                          </button>
                         </div>
                       )}
                     </div>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
 
-          <div className="guest-selector-card" style={{ marginBottom: 0 }}>
-            <h3 style={{ fontSize: '1.18rem', fontWeight: 800, marginBottom: '6px' }}>
-              Hộp Thư Santa Gửi Cho Tôi (+40 Điểm &amp; +40 Xu khi hồi âm)
-            </h3>
-            {events.whispers.inbox.length === 0 ? (
-              <p className="field-hint">
-                Chưa có mật thư nào từ Ông Già Noel của bạn. Khi Santa gửi thiệp, thư sẽ xuất hiện tại đây!
+          {/* Thư mà Người nhận của bạn chủ động tiêu Xu gửi tới bạn (Vai Santa) */}
+          {events.whispers.lettersFromMyRecipient.length > 0 && (
+            <div className="guest-selector-card" style={{ marginBottom: 0 }}>
+              <h3 style={{ fontSize: '1.15rem', fontWeight: 800, marginBottom: '6px' }}>
+                Thư Từ Người Nhận Quà Gửi Tới Bạn (Vai Ông Già Noel — {events.whispers.lettersFromMyRecipient.length})
+              </h3>
+              <p className="field-hint" style={{ marginBottom: '12px' }}>
+                Người nhận quà của bạn đã dùng Xu gửi thư nhắn trực tiếp cho bạn! Hãy trả lời ẩn danh để giữ kín danh tính nhé.
               </p>
-            ) : (
+
               <div style={{ display: 'grid', gap: '12px' }}>
-                {events.whispers.inbox.map((w) => (
+                {events.whispers.lettersFromMyRecipient.map((ltr) => (
                   <div
-                    key={w.id}
+                    key={ltr.id}
                     style={{
                       padding: '14px',
                       borderRadius: '12px',
-                      background: CARD_THEME_STYLES[w.cardTheme]?.bg || '#fff',
-                      border: `1.5px solid ${CARD_THEME_STYLES[w.cardTheme]?.border || '#ddd'}`,
+                      background: CARD_THEME_STYLES[ltr.cardTheme]?.bg || '#fff',
+                      border: `1.5px solid ${CARD_THEME_STYLES[ltr.cardTheme]?.border || '#ddd'}`,
                     }}
                   >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        fontWeight: 700,
-                        color: 'var(--burgundy)',
-                        marginBottom: '6px',
-                      }}
-                    >
-                      <MessageCircleHeart size={16} />
-                      <span>Từ: {w.alias}</span>
+                    <div style={{ fontWeight: 800, marginBottom: '6px', color: 'var(--forest)' }}>
+                      Từ người nhận của bạn ({ltr.senderName || ltr.alias}):
                     </div>
                     <p style={{ fontSize: '0.93rem', marginBottom: '10px' }}>
-                      {w.message}
+                      {ltr.message}
                     </p>
 
-                    {w.replyMessage ? (
+                    {ltr.replyMessage ? (
                       <div
                         style={{
-                          fontSize: '0.85rem',
-                          color: 'var(--forest)',
-                          fontWeight: 600,
+                          fontSize: '0.86rem',
+                          color: 'var(--burgundy)',
+                          fontWeight: 700,
                         }}
                       >
-                        Bạn đã hồi âm: &ldquo;{w.replyMessage}&rdquo;
+                        Bạn đã phản hồi ẩn danh: &ldquo;{ltr.replyMessage}&rdquo;
                       </div>
                     ) : (
                       <div style={{ display: 'flex', gap: '8px' }}>
                         <input
                           type="text"
                           className="input"
-                          placeholder="Nhắn hồi âm ẩn danh cho Santa..."
-                          value={replyDrafts[w.id] || ''}
+                          placeholder="Trả lời ẩn danh với tư cách Ông Già Noel..."
+                          value={santaReplyDrafts[ltr.id] || ''}
                           onChange={(e) =>
-                            setReplyDrafts((prev) => ({
+                            setSantaReplyDrafts((prev) => ({
                               ...prev,
-                              [w.id]: e.target.value,
+                              [ltr.id]: e.target.value,
                             }))
                           }
                           maxLength={300}
                         />
                         <button
                           type="button"
-                          className="btn btn-forest btn-sm"
-                          disabled={busy || !(replyDrafts[w.id] || '').trim()}
-                          onClick={() => handleReplyWhisper(w.id)}
+                          className="btn btn-primary btn-sm"
+                          disabled={busy || !(santaReplyDrafts[ltr.id] || '').trim()}
+                          onClick={() => handleReplyRecipientLetter(ltr.id)}
                         >
-                          Hồi âm
+                          Phản hồi ẩn danh
                         </button>
                       </div>
                     )}
                   </div>
                 ))}
               </div>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -666,6 +915,16 @@ export function EventsHub({
           onMeUpdated={onMeUpdated}
         />
       )}
+
+      <MessageToSantaModal
+        open={santaLetterModalOpen}
+        hasIncomingSanta={events.whispers.hasIncomingSanta}
+        costCoins={events.whispers.messageToSantaCost}
+        coinsBalance={wallet.coinsBalance}
+        lettersToMySanta={events.whispers.lettersToMySanta}
+        onClose={() => setSantaLetterModalOpen(false)}
+        onSent={onMeUpdated}
+      />
     </div>
   );
 }

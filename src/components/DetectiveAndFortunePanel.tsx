@@ -1,5 +1,12 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2, Eye, Lock, Search, Sparkles } from 'lucide-react';
+import {
+  CheckCircle2,
+  Eye,
+  Lock,
+  Radar,
+  Search,
+  Sparkles,
+} from 'lucide-react';
 import { api, ApiError } from '../api';
 import type { MePayload, MyEventsBundle, WalletSummary } from '../types';
 import { matchesSearchQuery } from '../utils/text';
@@ -18,7 +25,7 @@ export interface DetectiveAndFortunePanelProps {
 }
 
 /**
- * Giao diện Event Quẻ Bói Độ Hợp Cạ và Phòng Thám Tử Soi Ngược Sở Thích & Đoán Santa.
+ * Giao diện Event Quẻ Bói Độ Hợp Cạ và Phòng Thám Tử Soi Ngược Sở Thích, Radar Loại Trừ Nhiễu & Đoán Santa.
  */
 export function DetectiveAndFortunePanel({
   mode,
@@ -37,6 +44,11 @@ export function DetectiveAndFortunePanel({
     events.detective.suspect2Id ? String(events.detective.suspect2Id) : ''
   );
 
+  const eliminatedSet = useMemo(
+    () => new Set(events.detective.eliminatedIds || []),
+    [events.detective.eliminatedIds]
+  );
+
   const knownSantaTags = useMemo(() => {
     const shared = events.detective.fortune?.sharedTags || [];
     return Array.from(new Set([...shared, ...events.detective.unlockedExtraTags]));
@@ -51,10 +63,14 @@ export function DetectiveAndFortunePanel({
         const matchedCount = s.hobbiesTags.filter((t) =>
           knownSantaTags.includes(t)
         ).length;
-        return { ...s, matchedCount };
+        const eliminated = eliminatedSet.has(s.id);
+        return { ...s, matchedCount, eliminated };
       })
-      .sort((a, b) => b.matchedCount - a.matchedCount);
-  }, [events.detective.suspectDirectory, suspectSearch, knownSantaTags]);
+      .sort((a, b) => {
+        if (a.eliminated !== b.eliminated) return a.eliminated ? 1 : -1;
+        return b.matchedCount - a.matchedCount;
+      });
+  }, [events.detective.suspectDirectory, suspectSearch, knownSantaTags, eliminatedSet]);
 
   const handleDrawFortune = async () => {
     if (busy) return;
@@ -113,6 +129,27 @@ export function DetectiveAndFortunePanel({
       onFeedback({
         type: 'error',
         text: err instanceof ApiError ? err.message : 'Không thể mua Hint này.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleActivateRadar = async () => {
+    if (busy) return;
+    setBusy(true);
+    onFeedback(null);
+    try {
+      const res = await api.activateDetectiveRadar();
+      await onMeUpdated(res);
+      onFeedback({
+        type: 'success',
+        text: `Radar đã quét và gạch tên thêm ${res.radarEliminatedCount} đồng nghiệp chắc chắn KHÔNG PHẢI Santa của bạn (-${events.detective.radarCost} Xu)!`,
+      });
+    } catch (err) {
+      onFeedback({
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Không thể kích hoạt Radar.',
       });
     } finally {
       setBusy(false);
@@ -228,13 +265,18 @@ export function DetectiveAndFortunePanel({
     );
   }
 
+  const radarRemaining = Math.max(
+    0,
+    events.detective.radarMaxUses - events.detective.radarUses
+  );
+
   return (
     <div className="guest-selector-card">
       <h3 style={{ fontSize: '1.25rem', fontWeight: 800, marginBottom: '6px' }}>
-        Phòng Thám Tử: Soi Ngược Sở Thích &amp; Đoán Santa (+250 / +120 Điểm)
+        Phòng Thám Tử: Soi Ngược Sở Thích, Radar Loại Trừ &amp; Đoán Santa (+250 / +120 Điểm)
       </h3>
       <p className="field-hint" style={{ marginBottom: '16px' }}>
-        Dùng Xu mở thêm các Tag sở thích còn ẩn của Santa tặng bạn, đối chiếu với Sổ tay 38 đồng nghiệp và chốt tối đa 2 Nghi phạm. (Santa bị đoán trúng KHÔNG bị trừ điểm!).
+        Dùng Xu mở thêm Tag sở thích ẩn, kích hoạt Radar gạch tên người không phải Santa và chốt tối đa 2 Nghi phạm. (Santa bị đoán trúng KHÔNG bị trừ điểm!).
       </p>
 
       {events.detective.scored && events.detective.scoredXp !== null && (
@@ -256,8 +298,26 @@ export function DetectiveAndFortunePanel({
             border: '1.5px solid rgba(120, 80, 40, 0.2)',
           }}
         >
-          <div style={{ fontWeight: 800, marginBottom: '8px' }}>
-            Hồ sơ manh mối về Santa của bạn (Số dư: {wallet.coinsBalance} Xu):
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              marginBottom: '8px',
+            }}
+          >
+            <div style={{ fontWeight: 800 }}>
+              Hồ sơ manh mối về Santa của bạn (Số dư: {wallet.coinsBalance} Xu):
+            </div>
+
+            {eliminatedSet.size > 0 && (
+              <span className="badge badge-success">
+                <Radar size={12} />
+                <span>Radar đã gạch tên {eliminatedSet.size} người nhiễu</span>
+              </span>
+            )}
           </div>
 
           <div style={{ marginBottom: '10px' }}>
@@ -274,7 +334,7 @@ export function DetectiveAndFortunePanel({
               </div>
             ) : (
               <p className="field-hint">
-                Chưa có Tag nào lộ diện (hãy bấm mua Hint bên dưới để mở khóa sở thích của Santa).
+                Chưa có Tag nào lộ diện (hãy bấm mua Hint hoặc quét Radar bên dưới).
               </p>
             )}
           </div>
@@ -298,8 +358,8 @@ export function DetectiveAndFortunePanel({
                 <Eye size={14} />
                 <span>
                   {events.detective.remainingHiddenTagsCount > 0
-                    ? `Mở 1 Tag sở thích ẩn của Santa (-${events.detective.tagHintCost} Xu · Còn ${events.detective.remainingHiddenTagsCount} tag ẩn)`
-                    : 'Đã mở hết Tag sở thích của Santa'}
+                    ? `Mở 1 Tag sở thích ẩn (-${events.detective.tagHintCost} Xu · Còn ${events.detective.remainingHiddenTagsCount})`
+                    : 'Đã mở hết Tag của Santa'}
                 </span>
               </button>
 
@@ -313,11 +373,26 @@ export function DetectiveAndFortunePanel({
                 >
                   <Eye size={14} />
                   <span>
-                    Mở xem &ldquo;Điều Santa không thích&rdquo; (-
+                    Mở &ldquo;Điều không thích&rdquo; (-
                     {events.detective.dislikesHintCost} Xu)
                   </span>
                 </button>
               )}
+
+              <button
+                type="button"
+                id="activate-detective-radar-btn"
+                className="btn btn-forest btn-sm"
+                disabled={busy || radarRemaining === 0}
+                onClick={handleActivateRadar}
+              >
+                <Radar size={14} />
+                <span>
+                  {radarRemaining > 0
+                    ? `Radar Loại Trừ ${events.detective.radarBatchSize} Người Nhiễu (-${events.detective.radarCost} Xu · Còn ${radarRemaining}/${events.detective.radarMaxUses} lượt)`
+                    : `Đã quét tối đa Radar (${events.detective.radarMaxUses}/${events.detective.radarMaxUses})`}
+                </span>
+              </button>
             </div>
           )}
         </div>
@@ -337,12 +412,16 @@ export function DetectiveAndFortunePanel({
                   required
                 >
                   <option value="">-- Chọn Nghi phạm số 1 --</option>
-                  {events.detective.suspectDirectory.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                      {s.nickname ? ` (${s.nickname})` : ''}
-                    </option>
-                  ))}
+                  {events.detective.suspectDirectory.map((s) => {
+                    const isElim = eliminatedSet.has(s.id);
+                    return (
+                      <option key={s.id} value={s.id} disabled={isElim}>
+                        {s.name}
+                        {s.nickname ? ` (${s.nickname})` : ''}
+                        {isElim ? ' [Radar đã loại trừ]' : ''}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
 
@@ -359,12 +438,16 @@ export function DetectiveAndFortunePanel({
                   <option value="">-- Tùy chọn nghi phạm dự phòng --</option>
                   {events.detective.suspectDirectory
                     .filter((s) => String(s.id) !== suspect1Id)
-                    .map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                        {s.nickname ? ` (${s.nickname})` : ''}
-                      </option>
-                    ))}
+                    .map((s) => {
+                      const isElim = eliminatedSet.has(s.id);
+                      return (
+                        <option key={s.id} value={s.id} disabled={isElim}>
+                          {s.name}
+                          {s.nickname ? ` (${s.nickname})` : ''}
+                          {isElim ? ' [Radar đã loại trừ]' : ''}
+                        </option>
+                      );
+                    })}
                 </select>
               </div>
             </div>
@@ -399,7 +482,9 @@ export function DetectiveAndFortunePanel({
             }}
           >
             <strong>
-              Sổ Tay Đối Chiếu Sở Thích ({filteredSuspects.length} đồng nghiệp)
+              Sổ Tay Đối Chiếu Sở Thích (
+              {filteredSuspects.filter((s) => !s.eliminated).length} nghi phạm còn lại /{' '}
+              {filteredSuspects.length} tổng)
             </strong>
             <div className="search-box">
               <Search size={15} className="search-box-icon" />
@@ -428,11 +513,13 @@ export function DetectiveAndFortunePanel({
                 style={{
                   padding: '10px 12px',
                   borderRadius: '10px',
-                  border:
-                    s.matchedCount > 0
+                  opacity: s.eliminated ? 0.48 : 1,
+                  border: s.eliminated
+                    ? '1.5px dashed rgba(120, 80, 50, 0.28)'
+                    : s.matchedCount > 0
                       ? '1.5px solid rgba(20, 107, 83, 0.35)'
                       : '1px solid rgba(120, 80, 50, 0.16)',
-                  background: '#fff',
+                  background: s.eliminated ? '#f5f2ed' : '#fff',
                 }}
               >
                 <div
@@ -443,12 +530,20 @@ export function DetectiveAndFortunePanel({
                     marginBottom: '4px',
                   }}
                 >
-                  <strong>{s.name}</strong>
-                  {knownSantaTags.length > 0 && (
+                  <strong
+                    style={{
+                      textDecoration: s.eliminated ? 'line-through' : 'none',
+                    }}
+                  >
+                    {s.name}
+                  </strong>
+                  {s.eliminated ? (
+                    <span className="badge badge-neutral">Radar đã loại</span>
+                  ) : knownSantaTags.length > 0 ? (
                     <span className="badge badge-neutral">
                       Khớp {s.matchedCount}/{knownSantaTags.length}
                     </span>
-                  )}
+                  ) : null}
                 </div>
                 <div className="mini-tag-list">
                   {s.hobbiesTags.map((t) => (
@@ -456,7 +551,7 @@ export function DetectiveAndFortunePanel({
                       key={t}
                       className="mini-tag"
                       style={
-                        knownSantaTags.includes(t)
+                        !s.eliminated && knownSantaTags.includes(t)
                           ? {
                               background: 'rgba(20, 107, 83, 0.15)',
                               fontWeight: 700,

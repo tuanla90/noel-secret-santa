@@ -156,6 +156,37 @@ export function migrateGamificationSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_whispers_giver ON secret_whispers(giver_id);
   `);
 
+  // Auto-migration bổ sung cột mới an toàn cho dữ liệu đang chạy trên Railway Volume
+  const drinkCols = new Set(
+    db.prepare('PRAGMA table_info(drink_orders)').all().map((c) => String(c.name))
+  );
+  if (!drinkCols.has('is_vip')) {
+    db.exec('ALTER TABLE drink_orders ADD COLUMN is_vip INTEGER NOT NULL DEFAULT 0;');
+  }
+
+  const whisperCols = new Set(
+    db.prepare('PRAGMA table_info(secret_whispers)').all().map((c) => String(c.name))
+  );
+  if (!whisperCols.has('direction')) {
+    db.exec(
+      "ALTER TABLE secret_whispers ADD COLUMN direction TEXT NOT NULL DEFAULT 'santa_to_recipient';"
+    );
+  }
+
+  const detCols = new Set(
+    db.prepare('PRAGMA table_info(santa_detective)').all().map((c) => String(c.name))
+  );
+  if (!detCols.has('eliminated_ids_json')) {
+    db.exec(
+      "ALTER TABLE santa_detective ADD COLUMN eliminated_ids_json TEXT NOT NULL DEFAULT '[]';"
+    );
+  }
+  if (!detCols.has('radar_uses')) {
+    db.exec(
+      'ALTER TABLE santa_detective ADD COLUMN radar_uses INTEGER NOT NULL DEFAULT 0;'
+    );
+  }
+
   seedDefaultEventPhases(db);
 }
 

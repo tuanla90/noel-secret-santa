@@ -172,6 +172,7 @@ export const api = {
     iceLevel: string;
     toppingNote: string;
     cupMessage: string;
+    upgradeVip?: boolean;
   }): Promise<MePayload> {
     return apiFetch('/api/events/drink-order', {
       method: 'POST',
@@ -198,6 +199,26 @@ export const api = {
     });
   },
 
+  sendMessageToMySanta(payload: {
+    cardTheme: WhisperCardTheme;
+    message: string;
+  }): Promise<MePayload> {
+    return apiFetch('/api/events/message-to-santa', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  replyRecipientLetterAsSanta(
+    id: number,
+    replyMessage: string
+  ): Promise<MePayload> {
+    return apiFetch(`/api/events/santa-letter/${id}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ replyMessage }),
+    });
+  },
+
   drawFortune(): Promise<MePayload> {
     return apiFetch('/api/events/fortune', { method: 'POST' });
   },
@@ -208,6 +229,12 @@ export const api = {
 
   buyDetectiveDislikesHint(): Promise<MePayload> {
     return apiFetch('/api/events/detective/buy-dislikes', { method: 'POST' });
+  },
+
+  activateDetectiveRadar(): Promise<
+    MePayload & { radarEliminatedCount: number }
+  > {
+    return apiFetch('/api/events/detective/radar', { method: 'POST' });
   },
 
   submitSantaGuess(payload: {
