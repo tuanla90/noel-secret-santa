@@ -2,13 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Lock,
-  Search,
   ShieldAlert,
-  Users,
 } from 'lucide-react';
 import { api, ApiError } from '../api';
 import type { GuestPublicSummary, MePayload } from '../types';
-import { matchesSearchQuery } from '../utils/text';
 
 interface GoogleCredentialResponse {
   credential?: string;
@@ -55,13 +52,6 @@ export interface GoogleLoginCardProps {
   onAuthenticated: (payload: MePayload) => Promise<void>;
 }
 
-const RSVP_SHORT: Record<string, string> = {
-  attending: 'Tham gia',
-  remote_gift: 'Gửi quà',
-  unsure: 'Đang xếp lịch',
-  pending: 'Chưa RSVP',
-};
-
 const GSI_SCRIPT_ID = 'google-identity-services-sdk';
 
 function isEmbeddedWebView(): boolean {
@@ -88,9 +78,6 @@ export function GoogleLoginCard({
   const [sdkError, setSdkError] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [errorText, setErrorText] = useState('');
-
-  const [showDirectory, setShowDirectory] = useState(false);
-  const [searchGuest, setSearchGuest] = useState('');
 
   const embeddedBrowser = useMemo(() => isEmbeddedWebView(), []);
 
@@ -182,12 +169,6 @@ export function GoogleLoginCard({
       locale: 'vi',
     });
   }, [googleClientId, sdkReady]);
-
-  const filteredGuests = useMemo(() => {
-    return guests.filter((g) =>
-      matchesSearchQuery(searchGuest, g.name, g.nickname)
-    );
-  }, [guests, searchGuest]);
 
   const handleLocalDevLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -349,84 +330,6 @@ export function GoogleLoginCard({
               Mẹo: Nếu email công việc bạn đăng ký với BTC chưa từng tạo tài khoản Google, trong cửa sổ Google hãy chọn{' '}
               <strong>Tạo tài khoản / Sử dụng địa chỉ email hiện tại của tôi</strong> là đăng nhập được ngay.
             </p>
-          </div>
-        )}
-      </div>
-
-      {/* Bảng xem tiến độ chung chỉ đọc */}
-      <div
-        style={{
-          marginTop: '24px',
-          paddingTop: '18px',
-          borderTop: '1px dashed var(--border-warm, rgba(120, 80, 50, 0.2))',
-        }}
-      >
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '10px',
-          }}
-        >
-          <button
-            type="button"
-            id="toggle-member-progress-btn"
-            className="btn btn-outline btn-sm"
-            onClick={() => setShowDirectory((v) => !v)}
-          >
-            <Users size={15} />
-            <span>
-              {showDirectory
-                ? 'Ẩn danh sách tiến độ thành viên'
-                : `Xem tiến độ Wishlist của ${guests.length} thành viên`}
-            </span>
-          </button>
-
-          {showDirectory && (
-            <div className="search-box">
-              <Search size={15} className="search-box-icon" />
-              <input
-                id="guest-progress-search-input"
-                type="text"
-                className="input"
-                placeholder="Tìm tên đồng nghiệp..."
-                value={searchGuest}
-                onChange={(e) => setSearchGuest(e.target.value)}
-              />
-            </div>
-          )}
-        </div>
-
-        {showDirectory && (
-          <div className="guest-name-grid" style={{ marginTop: '14px' }}>
-            {filteredGuests.map((g) => (
-              <div
-                key={g.id}
-                className="guest-pick-tile"
-                style={{ cursor: 'default' }}
-              >
-                <div className="guest-tile-top">
-                  <div>
-                    <div className="guest-tile-name">{g.name}</div>
-                    {g.nickname && (
-                      <div className="guest-tile-nick">{g.nickname}</div>
-                    )}
-                  </div>
-                  <span
-                    className={
-                      g.hasWishlist ? 'badge badge-success' : 'badge badge-neutral'
-                    }
-                  >
-                    <span>{g.hasWishlist ? 'Đã có wishlist' : 'Chưa điền'}</span>
-                  </span>
-                </div>
-                <div className="guest-tile-meta">
-                  <span>{RSVP_SHORT[g.rsvpStatus] || 'Chưa RSVP'}</span>
-                </div>
-              </div>
-            ))}
           </div>
         )}
       </div>

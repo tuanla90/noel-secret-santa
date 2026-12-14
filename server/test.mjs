@@ -70,6 +70,7 @@ function startTestServer() {
     cryptoCtx,
     adminPassword: 'test-admin-password',
     sessionSecret: 'test-session-secret-123456',
+    allowLocalDevLogin: false,
     verifyGoogleToken: async (idToken, expectedClientId) =>
       verifyGoogleIdTokenWithJwks(idToken, expectedClientId, [TEST_JWK]),
   });
@@ -197,8 +198,17 @@ test('End-to-end 6-Event Series: Profile tiers, Anonymous Top 10, Lucky Wheel + 
     assert.equal(okProf.data.wallet.coinsBalance, expectedPts);
   }
 
-  // Public Top 10 Leaderboard MUST hide names and coins completely
+  // Unauthenticated overview MUST NOT expose guests' real names or nicknames
+  const unauthClient = new CookieClient(ctx.baseUrl);
+  const unauthOv = await unauthClient.request('GET', '/api/public/overview');
+  assert.equal(unauthOv.status, 200);
+  assert.deepEqual(unauthOv.data.guests, []);
+  assert.equal(unauthOv.data.stats.totalActive, 39);
+  assert.equal(unauthOv.data.stats.withWishlistCount, 6);
+
+  // Public Top 10 Leaderboard MUST hide names and coins completely (authenticated gets guests for GiftCoinsModal)
   const ov1 = await clients[0].client.request('GET', '/api/public/overview');
+  assert.equal(ov1.data.guests.length, 39);
   assert.equal(ov1.data.leaderboardTop10.top10.length, 10);
   assert.equal(ov1.data.leaderboardTop10.top10[0].xp, 200);
   assert.equal('name' in ov1.data.leaderboardTop10.top10[0], false);

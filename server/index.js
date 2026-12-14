@@ -117,6 +117,11 @@ export function createApp(options = {}) {
     options.sessionSecret ||
     process.env.SESSION_SECRET ||
     'noel-warm-editorial-secret-key-2026';
+  const allowLocalDevLogin =
+    typeof options.allowLocalDevLogin === 'boolean'
+      ? options.allowLocalDevLogin
+      : process.env.NODE_ENV !== 'production' &&
+        process.env.ALLOW_LOCAL_DEV_LOGIN === 'true';
   const distDir = options.distDir || DIST_DIR;
 
   const app = express();
@@ -238,7 +243,7 @@ export function createApp(options = {}) {
   });
 
   // --- Public overview (Spoiler-free & Top 10 Anonymous Leaderboard) ---
-  app.get('/api/public/overview', (_req, res) => {
+  app.get('/api/public/overview', (req, res) => {
     const eventRow = db.prepare('SELECT * FROM event_settings WHERE id = 1').get();
     const event = formatEventRow(eventRow);
 
@@ -255,7 +260,7 @@ export function createApp(options = {}) {
     const pickedHmacs = new Set(assignmentHmacRows.map((a) => a.giver_hmac));
     const droppedOffCount = assignmentHmacRows.filter((a) => a.gift_dropped_off).length;
 
-    const guests = guestRows.map((row) => {
+    const allGuests = guestRows.map((row) => {
       const profile = formatGuestPublicProfile(row);
       return {
         id: profile.id,
@@ -272,23 +277,35 @@ export function createApp(options = {}) {
     ).length;
 
     const stats = {
-      totalActive: guests.length,
-      withWishlistCount: guests.filter((g) => g.hasWishlist).length,
+      totalActive: allGuests.length,
+      withWishlistCount: allGuests.filter((g) => g.hasWishlist).length,
       pickedCount,
       droppedOffCount,
-      attendingCount: guests.filter(
+      attendingCount: allGuests.filter(
         (g) => g.rsvpStatus === 'attending' || g.rsvpStatus === 'remote_gift'
       ).length,
     };
 
     const { googleClientId } = getGoogleAuthConfig(db);
-    const allowLocalDevLogin =
-      process.env.NODE_ENV !== 'production' &&
-      process.env.ALLOW_LOCAL_DEV_LOGIN === 'true';
+    const isAuthenticated = Boolean(
+      getAuthenticatedGuest(req) || isAuthenticatedAdmin(req)
+    );
+    const publicGuests = isAuthenticated
+      ? allGuests
+      : allowLocalDevLogin
+        ? allGuests.map((g) => ({
+            id: g.id,
+            name: g.name,
+            nickname: '',
+            hasPin: false,
+            hasWishlist: false,
+            rsvpStatus: 'pending',
+          }))
+        : [];
 
     res.json({
       event,
-      guests,
+      guests: publicGuests,
       stats,
       hobbyOptions: getSharedHobbyOptions(db),
       hints: getPublicHints(db),
